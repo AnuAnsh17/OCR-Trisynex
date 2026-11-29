@@ -56,6 +56,18 @@
                 <div id="partial-warning" class="partial-warning hidden"></div>
                 <div id="result-error" class="error-panel hidden" role="alert"></div>
 
+                <section id="bill-overview" class="bill-overview hidden" aria-label="Bill overview">
+                    <div class="bill-hero"><div><span class="section-kicker">TOTAL PAYABLE</span><div id="payable-amount" class="payable-amount">—</div><div id="payable-original" class="payable-original"></div></div><div class="bill-hero-meta"><span id="bill-provider">Electricity bill</span><strong id="bill-customer"></strong><small id="bill-account"></small></div></div>
+                    <div id="overview-grid" class="overview-grid"></div>
+                </section>
+
+                <section id="document-viewer-section" class="result-section hidden" aria-label="Original document">
+                    <div class="section-heading"><div><div class="section-kicker">SOURCE DOCUMENT</div><h3>Document and extracted details</h3></div><div class="viewer-controls"><button id="viewer-prev" class="secondary-button" type="button">Previous page</button><span id="viewer-page-label" class="subtle-label"></span><button id="viewer-next" class="secondary-button" type="button">Next page</button><button id="viewer-zoom-out" class="secondary-button" type="button" aria-label="Zoom out">−</button><button id="viewer-zoom-in" class="secondary-button" type="button" aria-label="Zoom in">+</button></div></div>
+                    <div class="viewer-shell"><div id="viewer-frame" class="viewer-frame"><img id="document-preview" alt="Original uploaded document page"><iframe id="document-pdf-preview" title="Original PDF page" class="hidden"></iframe><div id="bbox-highlight" class="bbox-highlight hidden"></div><div id="viewer-empty" class="viewer-empty hidden"></div></div><div id="viewer-thumbnails" class="viewer-thumbnails"></div></div>
+                </section>
+
+                <section id="semantic-sections" class="semantic-sections" aria-label="Extracted bill details"></section>
+
                 <section id="important-section" class="result-section hidden">
                     <div class="section-heading"><div><div class="section-kicker">AT A GLANCE</div><h3>Important information</h3></div></div>
                     <div id="important-grid" class="info-grid"></div>

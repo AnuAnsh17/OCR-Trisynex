@@ -5,6 +5,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const processingPanel = byId("processing-panel"), errorPanel = byId("error-panel"), results = byId("results-container");
     const picker = byId("document-picker"), pickerWrap = byId("document-picker-wrap");
     let selectedFiles = [], documents = [], activeDoc = null, elapsedTimer = null, startedAt = 0;
+    const uploadedSources = new Map();
 
     const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
     const humanize = value => String(value ?? "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/^./, c => c.toUpperCase());
@@ -89,6 +90,8 @@ document.addEventListener("DOMContentLoaded", () => {
         payload.append("group_images", String(byId("group-images").checked));
         payload.append("force_ocr", String(byId("force-ocr")?.checked || false));
         try {
+            uploadedSources.clear();
+            selectedFiles.forEach((file, index) => uploadedSources.set(`source_${String(index + 1).padStart(3, "0")}`, file));
             const response = await fetch("/api/ingest", { method: "POST", body: payload });
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || `Request failed (${response.status})`));
@@ -158,19 +161,74 @@ document.addEventListener("DOMContentLoaded", () => {
             byId("result-back").addEventListener("click", () => { results.classList.add("hidden"); byId("upload-heading").scrollIntoView({ behavior: "smooth" }); });
         } else resultError.classList.add("hidden");
 
-        const semanticGroups = flattenSemantic(semantic);
-        const allFields = semanticGroups.flatMap(group => group.items);
-        const important = allFields.filter(item => item.value && !/evidence|confidence|candidates|status|domain/i.test(item.key));
-        renderInfoGrid("important-grid", important.slice(0, 8));
-        byId("important-section").classList.toggle("hidden", !important.length);
-        const domainItems = allFields.filter(item => !important.slice(0, 8).includes(item));
-        renderInfoGrid("domain-grid", domainItems);
-        byId("domain-heading").textContent = humanize(semantic.domain || doc.document_type || "Document information");
-        byId("domain-section").classList.toggle("hidden", !domainItems.length);
+        renderBillOverview(semantic, status);
+        renderSemanticSections(semantic);
+        renderDocumentViewer(data);
 
         renderTables(normalized.tables || []);
         renderValidation(data.validation || {});
         renderOther(normalized, semantic, data.error);
+    }
+    const displayLabel = key => humanize(key);
+    const formatCurrency = value => {
+        const number = typeof value === "number" ? value : Number(String(value).replace(/[₹,\s]/g, ""));
+        return Number.isFinite(number) ? new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(number) : formatValue(value);
+    };
+    const isMoneyKey = key => /amount|dues|arrears|rebate|payable|surcharge|security_deposit|charges|subsidy|gross|net_payable|rate/i.test(key);
+    const hasData = value => !isEmpty(value) && (typeof value !== "object" || Object.keys(value).length > 0);
+    function renderBillOverview(semantic, status) {
+        const section = byId("bill-overview"), money = semantic.money || {}, provider = semantic.provider || {}, customer = semantic.customer || {}, account = semantic.account || {}, bill = semantic.bill || {}, meter = semantic.meter || {};
+        const amount = money.payable_amount ?? money.payable_by_due_date ?? money.current_bill_amount;
+        section.classList.toggle("hidden", !semantic || !Object.keys(semantic).length);
+        byId("payable-amount").textContent = amount == null ? "Not detected" : formatCurrency(amount);
+        byId("payable-original").textContent = amount == null ? "No payable amount was returned by the extractor" : `Extracted value: ${formatValue(amount)}`;
+        byId("bill-provider").textContent = formatValue(provider.name || semantic.domain || "Electricity bill");
+        byId("bill-customer").textContent = formatValue(customer.name || customer.name_local || "Customer not detected");
+        byId("bill-account").textContent = formatValue(account.account_number || account.consumer_number || account.customer_id || "Account number not detected");
+        const entries = [["Bill month", bill.bill_month], ["Bill date", bill.bill_date], ["Due date", bill.due_date], ["Units consumed", meter.units_consumed], ["Status", semantic.bill_status || ""], ["Extraction", humanize(status)]] .filter(([, value]) => hasData(value));
+        byId("overview-grid").innerHTML = entries.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(formatValue(value))}</strong></div>`).join("");
+    }
+    const sectionOrder = ["provider", "customer", "account", "bill", "connection", "money", "charges", "meter", "consumption_history", "tariff_slabs", "solar_net_metering", "payment", "security_deposit", "provider_specific_fields", "candidates"];
+    function renderSemanticSections(semantic) {
+        const root = byId("semantic-sections"), evidence = semantic.evidence || [], candidates = semantic.candidates || {};
+        const titles = { provider:"Electricity provider", customer:"Customer details", account:"Account details", bill:"Bill details", connection:"Connection details", money:"Financial breakdown", charges:"Itemized charges", meter:"Meter and consumption", consumption_history:"Consumption history", tariff_slabs:"Tariff slabs", solar_net_metering:"Solar and net metering", payment:"Payment details", security_deposit:"Security deposit", provider_specific_fields:"Provider specific information", candidates:"Fields needing review" };
+        root.innerHTML = sectionOrder.map(groupKey => {
+            let value = semantic[groupKey];
+            if (groupKey === "candidates") value = candidates;
+            if (!hasData(value)) return "";
+            if (groupKey === "charges") return renderDynamicTable(titles[groupKey], value, groupKey);
+            if (groupKey === "tariff_slabs" || groupKey === "consumption_history") return renderDynamicTable(titles[groupKey], value, groupKey);
+            if (groupKey === "candidates") return `<details class="semantic-panel"><summary>${escapeHtml(titles[groupKey])}<span class="subtle-label">${Object.keys(value).length} candidate fields</span></summary><div class="semantic-panel-body">${Object.entries(value).map(([path, items]) => `<h4>${escapeHtml(displayLabel(path))}</h4>${renderFieldGrid(items.map((item, index) => ({ key:`Candidate ${index+1}`, value:item.value, path, evidence:[item], candidate:true })))}`).join("")}</div></details>`;
+            const entries = Object.entries(value).filter(([key, item]) => !["domain", "evidence", "candidates"].includes(key) && hasData(item));
+            if (!entries.length) return "";
+            const items = entries.map(([key, item]) => ({ key: displayLabel(key), value: item, path: `${groupKey}.${key}`, evidence: evidence.filter(ev => ev.field === `${groupKey}.${key}` || ev.field?.endsWith(`.${key}`)) }));
+            return `<details class="semantic-panel" ${["money", "provider", "customer"].includes(groupKey) ? "open" : ""}><summary>${escapeHtml(titles[groupKey])}<span class="subtle-label">${entries.length} fields</span></summary><div class="semantic-panel-body">${renderFieldGrid(items)}</div></details>`;
+        }).join("");
+        root.querySelectorAll("[data-field-path]").forEach(button => button.addEventListener("click", () => showEvidence(button.dataset.fieldPath, button.dataset.evidenceIndex)));
+    }
+    function renderFieldGrid(items) {
+        return `<div class="semantic-grid">${items.map(item => {
+            const evidence = item.evidence || [], path = item.path || "";
+            const value = item.value;
+            const shown = typeof value === "number" && isMoneyKey(path) ? formatCurrency(value) : formatValue(value);
+            const status = item.candidate ? "Needs review" : evidence.length ? (evidence.some(entry => entry.confidence != null) ? "Evidence linked · confidence supplied" : "Evidence linked · confidence unavailable") : "Evidence not returned";
+            const encodedEvidence = encodeURIComponent(JSON.stringify(evidence));
+            return `<button type="button" class="semantic-field ${item.candidate ? "needs-review" : ""}" data-field-path="${escapeHtml(path)}" data-evidence="${escapeHtml(encodedEvidence)}"><span>${escapeHtml(item.key)}<i>${escapeHtml(status)}</i></span><strong>${escapeHtml(shown)}</strong>${evidence[0]?.source_text ? `<small lang="und">${escapeHtml(evidence[0].source_text)}</small>` : ""}</button>`;
+        }).join("")}</div>`;
+    }
+    function renderDynamicTable(title, rows, key) {
+        const columns = [...new Set(rows.flatMap(row => Object.keys(row || {})).filter(column => column !== "charge_id"))];
+        if (!columns.length) return "";
+        const table = `<div class="table-scroll"><table class="generic-doc-table"><thead><tr>${columns.map(column => `<th>${escapeHtml(displayLabel(column))}</th>`).join("")}</tr></thead><tbody>${rows.map(row => `<tr>${columns.map(column => `<td>${escapeHtml(typeof row?.[column] === "number" && isMoneyKey(column) ? formatCurrency(row[column]) : formatValue(row?.[column]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+        const chart = key === "consumption_history" && rows.length ? renderConsumptionChart(rows) : "";
+        return `<details class="semantic-panel"><summary>${escapeHtml(title)}<span class="subtle-label">${rows.length} entries</span></summary><div class="semantic-panel-body">${chart}${table}</div></details>`;
+    }
+    function renderConsumptionChart(rows) {
+        const points = rows.map((row, index) => ({ label: row.period || `Period ${index+1}`, units: Number(row.units) })).filter(point => Number.isFinite(point.units));
+        if (!points.length) return "";
+        const max = Math.max(...points.map(point => point.units), 1), width = Math.max(360, points.length * 90), chartHeight = 132;
+        const bars = points.map((point, index) => { const height = Math.max(2, point.units / max * 94), x = index * 90 + 26; return `<g><rect x="${x}" y="${chartHeight-height-18}" width="38" height="${height}" rx="3" fill="#24775b"/><text x="${x+19}" y="${chartHeight-height-24}" text-anchor="middle">${escapeHtml(point.units)}</text><text x="${x+19}" y="${chartHeight-2}" text-anchor="middle">${escapeHtml(point.label)}</text></g>`; }).join("");
+        return `<div class="consumption-chart"><svg role="img" aria-label="Consumption history chart" viewBox="0 0 ${width} ${chartHeight}" preserveAspectRatio="xMinYMin meet">${bars}</svg></div>`;
     }
     function flattenSemantic(semantic) {
         const groups = [];
@@ -242,18 +300,86 @@ document.addEventListener("DOMContentLoaded", () => {
         const leaf = path.split(".").pop();
         return list.filter(item => item.field === path || item.field?.split(".").pop() === leaf);
     }
-    function showEvidence(path) {
-        const matches = findEvidence(path), backdrop = byId("popover-backdrop"), popover = byId("evidence-popover");
+    function showEvidence(path, encoded = "") {
+        let matches = [];
+        try { matches = encoded ? JSON.parse(decodeURIComponent(encoded)) : findEvidence(path); } catch { matches = findEvidence(path); }
+        const backdrop = byId("popover-backdrop"), popover = byId("evidence-popover");
         byId("evidence-title").textContent = humanize(path.split(".").slice(-1)[0]);
         byId("evidence-content").innerHTML = matches.length ? matches.map(item => `<dl class="evidence-list">${[
-            ["Source", item.page ? `Page ${item.page}` : "Not reported"], ["Table", item.source_table || item.table || "Not reported"], ["OCR text", item.source_text || item.text || "Not reported"], ["Confidence", item.confidence == null ? "Not reported" : `${Math.round(item.confidence * 100)}%`], ["Value", formatValue(item.value)]
+            ["Source", item.page ? `Page ${item.page}` : "Not reported"], ["Table", item.source_table || item.table || "Not reported"], ["OCR text", item.source_text || item.text || "Not reported"], ["Confidence", item.confidence == null ? "Not reported" : `${Math.round(item.confidence * 100)}%`], ["Value", formatValue(item.value)], ["Bounding box", item.bbox ? JSON.stringify(item.bbox) : "Not reported"]
         ].map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>`).join("") : `<p class="subtle-label">The API did not return source evidence for this field.</p>`;
+        if (matches[0]?.page) setViewerPage(matches[0].page, matches[0].bbox);
         backdrop.classList.remove("hidden"); popover.classList.remove("hidden");
     }
     function closeEvidence() { byId("evidence-popover").classList.add("hidden"); byId("popover-backdrop").classList.add("hidden"); }
     byId("close-evidence").addEventListener("click", closeEvidence);
     byId("popover-backdrop").addEventListener("click", closeEvidence);
     document.addEventListener("keydown", event => { if (event.key === "Escape") closeEvidence(); });
+
+    let viewerPages = [], viewerPageIndex = 0, viewerScale = 1, previewUrls = [];
+    function renderDocumentViewer(data) {
+        const section = byId("document-viewer-section"), pages = data.document?.pages || [], sources = data.raw_ocr?.sources || [];
+        viewerPages = pages.map((page, index) => ({ ...page, order: page.page_order || index + 1, source_id: page.source_id || sources[0]?.source_id }));
+        if (!viewerPages.length) viewerPages = (data.raw_ocr?.pages || []).map((page, index) => ({ page_number:index+1, page_order:index+1, source_id:page.source_id || sources[0]?.source_id, width:page.width, height:page.height }));
+        section.classList.toggle("hidden", !viewerPages.length && !sources.length);
+        if (!viewerPages.length) return;
+        viewerPageIndex = 0;
+        renderViewerPage();
+        const thumbnails = byId("viewer-thumbnails");
+        thumbnails.innerHTML = viewerPages.map((page, index) => `<button type="button" class="thumbnail-button" data-page-index="${index}">Page ${index+1}<small>${escapeHtml(page.source_filename || sources.find(source => source.source_id === page.source_id)?.filename || "Source")}</small></button>`).join("");
+        thumbnails.querySelectorAll("[data-page-index]").forEach(button => button.addEventListener("click", () => { viewerPageIndex = Number(button.dataset.pageIndex); renderViewerPage(); }));
+    }
+    function renderViewerPage() {
+        const page = viewerPages[viewerPageIndex]; if (!page) return;
+        byId("viewer-page-label").textContent = `Page ${viewerPageIndex+1} of ${viewerPages.length}`;
+        byId("viewer-prev").disabled = viewerPageIndex === 0; byId("viewer-next").disabled = viewerPageIndex === viewerPages.length-1;
+        const image = byId("document-preview"), pdfFrame = byId("document-pdf-preview"), sourceId = page.source_id || activeDoc?.raw_ocr?.sources?.[0]?.source_id, file = uploadedSources.get(sourceId);
+        image.hidden = true; pdfFrame.classList.add("hidden");
+        const fallback = page.image_path ? `/${page.image_path.replace(/^\\+/, "").replaceAll("\\", "/")}` : "";
+        if (file) {
+            if (/\.pdf$/i.test(file.name)) {
+                const prior = pdfFrame.dataset.objectUrl;
+                if (prior) URL.revokeObjectURL(prior);
+                const url = URL.createObjectURL(file); pdfFrame.dataset.objectUrl = url;
+                pdfFrame.src = `${url}#page=${Number(page.page_number || page.order || viewerPageIndex + 1)}&zoom=${Math.round(viewerScale * 100)}`;
+                pdfFrame.classList.remove("hidden");
+                byId("viewer-empty").classList.add("hidden");
+            } else {
+                const prior = image.dataset.objectUrl;
+                if (prior) URL.revokeObjectURL(prior);
+                const url = URL.createObjectURL(file); image.dataset.objectUrl = url; image.src = url; image.hidden = false;
+            }
+        } else if (fallback) { image.src = fallback; image.hidden = false; }
+        else {
+            image.hidden = true;
+            byId("viewer-empty").textContent = "The original source preview is not available in this session.";
+            byId("viewer-empty").classList.remove("hidden");
+        }
+        image.onload = () => byId("viewer-empty").classList.add("hidden");
+        image.style.transform = `scale(${viewerScale})`;
+        byId("bbox-highlight").classList.add("hidden");
+    }
+    function setViewerPage(pageNumber, bbox) {
+        const index = viewerPages.findIndex(page => Number(page.page_number) === Number(pageNumber) || Number(page.page_order) === Number(pageNumber));
+        if (index >= 0) { viewerPageIndex = index; renderViewerPage(); }
+        if (!bbox || bbox.length < 4) return;
+        const page = viewerPages[viewerPageIndex], image = byId("document-preview"), highlight = byId("bbox-highlight");
+        if (byId("document-pdf-preview").classList.contains("hidden")) {
+        const place = () => {
+            const bounds = image.getBoundingClientRect(), frame = byId("viewer-frame").getBoundingClientRect();
+            const [x0,y0,x1,y1] = bbox.map(Number), naturalW = image.naturalWidth || page?.width, naturalH = image.naturalHeight || page?.height;
+            if (!naturalW || !naturalH || bounds.width <= 0) return;
+            const sx = bounds.width / naturalW, sy = bounds.height / naturalH;
+            highlight.style.left = `${bounds.left-frame.left + x0*sx}px`; highlight.style.top = `${bounds.top-frame.top + y0*sy}px`;
+            highlight.style.width = `${Math.max(4,(x1-x0)*sx)}px`; highlight.style.height = `${Math.max(4,(y1-y0)*sy)}px`; highlight.classList.remove("hidden");
+        };
+        image.complete ? place() : image.addEventListener("load", place, { once:true });
+        }
+    }
+    byId("viewer-prev").addEventListener("click", () => { viewerPageIndex=Math.max(0,viewerPageIndex-1); renderViewerPage(); });
+    byId("viewer-next").addEventListener("click", () => { viewerPageIndex=Math.min(viewerPages.length-1,viewerPageIndex+1); renderViewerPage(); });
+    byId("viewer-zoom-in").addEventListener("click", () => { viewerScale=Math.min(2.5,viewerScale+.15); renderViewerPage(); });
+    byId("viewer-zoom-out").addEventListener("click", () => { viewerScale=Math.max(.5,viewerScale-.15); renderViewerPage(); });
 
     function showJson(which) {
         if (!activeDoc) return;
