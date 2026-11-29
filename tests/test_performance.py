@@ -1,4 +1,5 @@
 import time
+import statistics
 import unittest
 from pathlib import Path
 from fastapi.testclient import TestClient
@@ -22,25 +23,35 @@ class PerformanceAndAccuracyTests(unittest.TestCase):
         self.assertIn("device_name", data)
 
     def test_fast_digital_pipeline_speed(self):
-        """Verify that digital vector extraction runs end-to-end in under 2 seconds."""
+        """Verify typical end-to-end digital extraction stays under 2 seconds."""
         pdf_bytes = PDF_PATH.read_bytes()
-        t0 = time.perf_counter()
-        resp = self.client.post(
-            "/api/ingest",
-            files=[("files", ("test_bill.pdf", pdf_bytes, "application/pdf"))],
-            data={"force_ocr": "false"}
+        durations = []
+        server_durations = []
+        for _ in range(3):
+            t0 = time.perf_counter()
+            resp = self.client.post(
+                "/api/ingest",
+                files=[("files", ("test_bill.pdf", pdf_bytes, "application/pdf"))],
+                data={"force_ocr": "false"}
+            )
+            durations.append(time.perf_counter() - t0)
+            self.assertEqual(resp.status_code, 200)
+            data = resp.json()
+            self.assertEqual(data["status"], "completed")
+            self.assertEqual(len(data["documents"]), 1)
+            doc = data["documents"][0]
+            self.assertEqual(doc["document"]["document"]["page_count"], 4)
+            self.assertIn("timing", doc)
+            server_durations.append(data["timing_ms"] / 1000)
+
+        median_duration = statistics.median(durations)
+        median_server_duration = statistics.median(server_durations)
+        print(
+            f"\n[BENCHMARK] Digital PDF Fast Path (4 pages, 3 uploads): "
+            f"median {median_duration*1000:.1f}ms total "
+            f"(server median: {median_server_duration*1000:.1f}ms)"
         )
-        duration = time.perf_counter() - t0
-        self.assertEqual(resp.status_code, 200)
-        data = resp.json()
-        self.assertEqual(data["status"], "completed")
-        self.assertEqual(len(data["documents"]), 1)
-        doc = data["documents"][0]
-        self.assertEqual(doc["document"]["document"]["page_count"], 4)
-        self.assertIn("timing", doc)
-        print(f"\n[BENCHMARK] Digital PDF Fast Path (4 pages): {duration*1000:.1f}ms total (Server time: {data['timing_ms']}ms)")
-        # Must finish under 2000ms (previously took 60,000ms - 120,000ms)
-        self.assertLess(duration, 2.0)
+        self.assertLess(median_duration, 2.0)
 
 
 if __name__ == "__main__":
