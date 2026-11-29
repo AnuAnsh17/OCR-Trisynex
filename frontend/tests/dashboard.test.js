@@ -6,6 +6,8 @@ const { JSDOM } = require('jsdom');
 const utils = require('../bill-utils.js');
 global.BillUtils = utils;
 const dashboard = require('../app.js');
+const i18n = require('../i18n');
+const languages = require('../i18n/languages');
 const apiFixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/electricity-bill-api.json'), 'utf8'));
 
 test('evidence matching uses exact canonical paths when leaf names repeat', () => {
@@ -163,6 +165,109 @@ test('currency, date, phone, units and Unicode formatting preserve source values
   assert.equal(utils.flattenFields({label:unicode},'generic')[0].value,unicode);
 });
 
+test('language registry includes the scheduled language set with script variants and native Unicode names', () => {
+  const base = new Set(languages.languages.map(item => item.language));
+  assert.equal(base.size, 23); // English plus the 22 scheduled Indian languages.
+  assert.equal(languages.languages.length, 26);
+  for (const id of ['ks-Arab','ks-Deva','mni-Mtei','mni-Beng','sd-Arab','sd-Deva','sat','ur']) assert.ok(languages.byId[id]);
+  for (const id of ['ks-Arab','sd-Arab','ur']) assert.equal(languages.byId[id].direction,'rtl');
+  assert.match(languages.byId.hi.nativeName,/हिन्दी/);
+  assert.match(languages.byId.mr.nativeName,/मराठी/);
+  assert.equal(i18n.getSupportedLanguages().find(item=>item.id==='en').catalogComplete,true);
+  assert.equal(i18n.getSupportedLanguages().find(item=>item.id==='hi').catalogComplete,false);
+  assert.equal(i18n.getSupportedLanguages().find(item=>item.id==='as').catalogComplete,false);
+  assert.ok(i18n.getMissingCatalogKeys('hi').length>0);
+});
+
+test('locale switching persists, updates direction and formats values without mutating extracted data', () => {
+  const dom=createDashboard();
+  try {
+    const {document,localStorage}=dom.window;
+    const original={id:'000123',amount:0,name:'रमेश पाटील'};
+    assert.equal(i18n.getLanguage(),'en');
+    document.getElementById('language-selector').value='mr';
+    document.getElementById('language-selector').dispatchEvent(new dom.window.Event('change'));
+    assert.equal(document.documentElement.lang,'mr-IN');
+    assert.equal(document.documentElement.dir,'ltr');
+    assert.equal(localStorage.getItem('smart-utility.language'),'mr');
+    assert.equal(i18n.getLocalizedFieldLabel('money.payable_amount'),'एकूण देय रक्कम');
+    assert.equal(document.getElementById('upload-heading').textContent,'दस्तऐवज अपलोड करा');
+    i18n.setLanguage('hi');
+    assert.equal(document.getElementById('upload-heading').textContent,'दस्तावेज़ अपलोड करें');
+    i18n.setLanguage('gu');
+    assert.equal(document.getElementById('upload-heading').textContent,'દસ્તાવેજ અપલોડ કરો');
+    assert.notEqual(i18n.formatLocalizedCurrency(original.amount),'');
+    assert.equal(original.id,'000123');
+    assert.equal(original.amount,0);
+    assert.equal(original.name,'रमेश पाटील');
+    i18n.setLanguage('ur');
+    assert.equal(document.documentElement.dir,'rtl');
+  } finally { i18n.setLanguage('en'); dom.window.close(); }
+});
+
+test('language change preserves the active document and selected page without re-upload', async()=>{
+  const dom=createDashboard();
+  try {
+    await dom.upload(apiFixture);
+    const doc=dom.window.document, requests=dom.window.__uploadRequests;
+    doc.getElementById('viewer-next').click();
+    doc.getElementById('language-selector').value='hi';
+    doc.getElementById('language-selector').dispatchEvent(new dom.window.Event('change'));
+    assert.equal(doc.getElementById('result-filename').textContent,'electricity-bill.pdf');
+    assert.match(doc.getElementById('viewer-page-label').textContent,/2/);
+    assert.equal(new URL(doc.getElementById('document-preview').src).searchParams.get('page'),'2');
+  } finally { i18n.setLanguage('en'); dom.window.close(); }
+});
+
+test('local translation provider is optional, local-only and caches successful results',async()=>{
+  i18n.clearTranslationCache();
+  const absent=await i18n.translateText('मूल पाठ',{target:'en'});
+  assert.equal(absent.translated,false);
+  assert.equal(absent.text,'मूल पाठ');
+  assert.equal(i18n.registerTranslationProvider('remote',{local:false,translate:async()=> 'fake'}),false);
+  let calls=0;
+  assert.equal(i18n.registerTranslationProvider('test-local',{local:true,modelVersion:'fixture-v1',translate:async(text)=>{calls++;return `EN:${text}`;}}),true);
+  const options={target:'en',provider:'test-local'};
+  assert.equal((await i18n.translateText('पाठ',options)).text,'EN:पाठ');
+  assert.equal((await i18n.translateText('पाठ',options)).text,'EN:पाठ');
+  assert.equal(calls,1);
+  i18n.unregisterTranslationProvider('test-local');
+  i18n.registerTranslationProvider('test-local',{local:true,modelVersion:'fixture-v2',translate:async(text)=>{calls++;return `V2:${text}`;}});
+  assert.equal((await i18n.translateText('पाठ',options)).text,'V2:पाठ');
+  assert.equal(calls,2);
+  assert.equal(i18n.unregisterTranslationProvider('test-local'),true);
+  assert.equal(i18n.unregisterTranslationProvider('remote'),false);
+  i18n.clearTranslationCache();
+});
+
+test('original evidence stays available when local translation is not configured',async()=>{
+  const dom=createDashboard();
+  try {
+    await dom.upload(apiFixture);
+    dom.window.document.querySelector('[data-field-path="customer.name"]').click();
+    const showTranslation=dom.window.document.getElementById('show-evidence-translation');
+    showTranslation.click();
+    await new Promise(resolve=>setTimeout(resolve,0));
+    assert.match(dom.window.document.getElementById('evidence-translation-status').textContent,/No local translation model is configured/);
+    assert.match(dom.window.document.getElementById('evidence-content').textContent,/Name: Ajay/);
+    dom.window.document.getElementById('show-evidence-original').click();
+    assert.match(dom.window.document.getElementById('evidence-content').textContent,/Name: Ajay/);
+  } finally { dom.window.close(); }
+});
+
+test('validation free text remains original and is marked untranslated without a local model',async()=>{
+  const payload=structuredClone(apiFixture);
+  payload.validation.checks=[{name:'meter_reading_calculation',status:'warning',message:'Mismatch between calculated and reported units.'}];
+  const dom=createDashboard();
+  try {
+    await dom.upload(payload);
+    i18n.setLanguage('hi');
+    await new Promise(resolve=>setTimeout(resolve,0));
+    assert.equal(dom.window.document.querySelector('[data-validation-message]').textContent,'Mismatch between calculated and reported units.');
+    assert.equal(dom.window.document.querySelector('[data-validation-translation]').textContent,i18n.translate('translation.unavailable'));
+  } finally { dom.window.close(); }
+});
+
 function createDashboard() {
   const html = fs.readFileSync(path.join(__dirname, '../../frontend/index.html'), 'utf8');
   const dom = new JSDOM(html, { url:'http://localhost/', pretendToBeVisual:true });
@@ -176,6 +281,8 @@ function createDashboard() {
     constructor() { this.files = []; this.items = { add: file => this.files.push(file) }; }
   };
   global.fetch = null;
+  dom.window.SmartUtilityI18n = i18n;
+  dom.window.SmartUtilityLanguages = languages;
   dom.window.HTMLElement.prototype.scrollIntoView = () => {};
   const input = dom.window.document.getElementById('pdf-input');
   Object.defineProperty(input, 'files', { configurable:true, writable:true, value:[] });
@@ -191,6 +298,6 @@ function createDashboard() {
     assert.equal(dom.window.document.getElementById('results-container').classList.contains('hidden'), false, 'upload lifecycle should render the returned API response');
   }
   const close = dom.window.close.bind(dom.window);
-  dom.window.close = () => { global.requestAnimationFrame = oldRaf; global.fetch = oldFetch; global.FormData = oldFormData; global.DataTransfer = oldDataTransfer; close(); };
+  dom.window.close = () => { i18n.initI18n(dom.window.document,{storage:{getItem:()=>"en",setItem(){}},onChange:null}); global.requestAnimationFrame = oldRaf; global.fetch = oldFetch; global.FormData = oldFormData; global.DataTransfer = oldDataTransfer; close(); };
   return { window:dom.window, upload };
 }

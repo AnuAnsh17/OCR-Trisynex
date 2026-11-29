@@ -1,95 +1,98 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en-IN">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#f5f6f4">
-    <title>Smart Utility · Document Intelligence</title>
+    <title data-i18n="brand.pageTitle">Smart Utility · Document Intelligence</title>
     <link rel="stylesheet" href="/static/styles.css">
 </head>
 <body>
     <div class="app-shell">
         <header class="topbar">
-            <a class="brand" href="/" aria-label="Smart Utility home">
+            <a class="brand" href="/" aria-label="Smart Utility home" data-i18n-attr="aria-label:brand.home">
                 <span class="brand-mark">SU</span>
-                <span><strong>SMART UTILITY</strong><small>Document Intelligence</small></span>
+                <span><strong>SMART UTILITY</strong><small data-i18n="brand.subtitle">Document Intelligence</small></span>
             </a>
-            <div class="local-status"><span class="status-dot"></span><span>Local Processing</span><span class="status-note">Your documents stay on this device</span></div>
+            <div class="topbar-tools">
+                <div class="local-status"><span class="status-dot"></span><span data-i18n="brand.local">Local Processing</span><span class="status-note" data-i18n="brand.privacy">Your documents stay on this device</span></div>
+                <label class="language-control"><span class="sr-only" data-i18n="language.label">Language</span><select id="language-selector" aria-label="Language" data-i18n-attr="aria-label:language.label"></select></label>
+            </div>
         </header>
 
         <main>
             <section class="workspace" aria-labelledby="upload-heading">
-                <div class="section-kicker">DOCUMENT WORKSPACE</div>
-                <h1 id="upload-heading">Upload a document</h1>
-                <p class="intro">Add PDFs or page images to extract and review their structure.</p>
+                <div class="section-kicker" data-i18n="workspace.kicker">DOCUMENT WORKSPACE</div>
+                <h1 id="upload-heading" data-i18n="workspace.heading">Upload a document</h1>
+                <p class="intro" data-i18n="workspace.intro">Add PDFs or page images to extract and review their structure.</p>
 
                 <form id="upload-form" class="upload-form">
                     <input type="file" id="pdf-input" accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg" multiple hidden>
-                    <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Choose files or drop them here">
+                    <div id="drop-zone" class="drop-zone" tabindex="0" role="button" aria-label="Choose files or drop them here" data-i18n-attr="aria-label:upload.dropLabel">
                         <div class="upload-icon" aria-hidden="true">↑</div>
-                        <strong>Drop files here</strong>
-                        <span>or <button type="button" id="choose-files" class="text-button">choose files</button></span>
-                        <small>PDF, PNG, JPG or JPEG</small>
+                        <strong data-i18n="upload.drop">Drop files here</strong>
+                        <span><span data-i18n="upload.or">or</span> <button type="button" id="choose-files" class="text-button" data-i18n="upload.choose">choose files</button></span>
+                        <small data-i18n="upload.types">PDF, PNG, JPG or JPEG</small>
                     </div>
 
                     <div id="file-panel" class="file-panel hidden">
-                        <div class="file-panel-heading"><div><strong>Selected files</strong><span id="file-count"></span></div><button type="button" id="clear-files" class="quiet-button">Clear all</button></div>
-                        <ol id="selected-files-list" class="file-list" aria-label="Selected files"></ol>
-                        <label id="group-images-row" class="check-row hidden"><input type="checkbox" id="group-images"><span>Group selected images into one document</span></label>
-                        <label id="force-ocr-row" class="check-row"><input type="checkbox" id="force-ocr"><span>Force neural IndicOCR on digital PDFs</span></label>
-                        <button type="submit" id="process-btn" class="primary-button"><span>Process document</span><span aria-hidden="true">→</span></button>
+                        <div class="file-panel-heading"><div><strong data-i18n="upload.selected">Selected files</strong><span id="file-count"></span></div><button type="button" id="clear-files" class="quiet-button" data-i18n="upload.clear">Clear all</button></div>
+                        <ol id="selected-files-list" class="file-list" aria-label="Selected files" data-i18n-attr="aria-label:upload.selected"></ol>
+                        <label id="group-images-row" class="check-row hidden"><input type="checkbox" id="group-images"><span data-i18n="upload.group">Group selected images into one document</span></label>
+                        <label id="force-ocr-row" class="check-row"><input type="checkbox" id="force-ocr"><span data-i18n="upload.forceOcr">Force neural IndicOCR on digital PDFs</span></label>
+                        <button type="submit" id="process-btn" class="primary-button"><span data-i18n="upload.process">Process document</span><span aria-hidden="true">→</span></button>
                     </div>
                 </form>
 
                 <section id="processing-panel" class="processing-panel hidden" aria-live="polite" aria-busy="true">
-                    <div class="processing-heading"><span class="spinner" aria-hidden="true"></span><div><div class="section-kicker">PROCESSING DOCUMENT</div><h2 id="processing-title">Sending files to local processor</h2><p id="processing-message">Smart Utility is working locally. The current API reports results when processing finishes.</p></div></div>
+                    <div class="processing-heading"><span class="spinner" aria-hidden="true"></span><div><div class="section-kicker" data-i18n="processing.kicker">PROCESSING DOCUMENT</div><h2 id="processing-title" data-i18n="processing.sending">Sending files to local processor</h2><p id="processing-message" data-i18n="processing.message">Smart Utility is working locally. Results appear when processing finishes.</p></div></div>
                     <div class="processing-track"><span></span></div>
-                    <div class="processing-foot"><span>Local processing</span><span id="processing-elapsed">Working…</span></div>
+                    <div class="processing-foot"><span data-i18n="brand.local">Local Processing</span><span id="processing-elapsed" data-i18n="processing.working">Working…</span></div>
                 </section>
                 <div id="error-panel" class="error-panel hidden" role="alert"></div>
             </section>
 
             <section id="results-container" class="results hidden" aria-live="polite">
-                <div class="results-topline"><div><div class="section-kicker">DOCUMENT RESULTS</div><h2 id="result-heading">Processing complete</h2></div><span id="result-status" class="result-pill"></span></div>
-                <div id="document-picker-wrap" class="document-picker-wrap hidden"><label for="document-picker">Processed document</label><select id="document-picker"></select></div>
+                <div class="results-topline"><div><div class="section-kicker" data-i18n="results.kicker">DOCUMENT RESULTS</div><h2 id="result-heading" data-i18n="processing.complete">Processing complete</h2></div><span id="result-status" class="result-pill"></span></div>
+                <div id="document-picker-wrap" class="document-picker-wrap hidden"><label for="document-picker" data-i18n="results.document">Processed document</label><select id="document-picker"></select></div>
                 <div class="document-intro"><div class="file-type-mark" aria-hidden="true">DOC</div><div><h3 id="result-filename">Document</h3><p id="result-meta"></p></div></div>
                 <div id="partial-warning" class="partial-warning hidden"></div>
                 <div id="result-error" class="error-panel hidden" role="alert"></div>
 
-                <section id="bill-overview" class="bill-overview hidden" aria-label="Bill overview">
-                    <div class="bill-hero"><div><span class="section-kicker">TOTAL PAYABLE</span><div id="payable-amount" class="payable-amount">—</div><div id="payable-original" class="payable-original"></div></div><div class="bill-hero-meta"><span id="bill-provider">Electricity bill</span><strong id="bill-customer"></strong><small id="bill-account"></small></div></div>
+                <section id="bill-overview" class="bill-overview hidden" aria-label="Bill overview" data-i18n-attr="aria-label:overview.label">
+                    <div class="bill-hero"><div><span class="section-kicker" data-i18n="overview.totalPayable">TOTAL PAYABLE</span><div id="payable-amount" class="payable-amount">—</div><div id="payable-original" class="payable-original"></div></div><div class="bill-hero-meta"><span id="bill-provider" data-i18n="overview.provider">Electricity bill</span><strong id="bill-customer"></strong><small id="bill-account"></small></div></div>
                     <div id="overview-grid" class="overview-grid"></div>
                 </section>
 
-                <section id="document-viewer-section" class="result-section hidden" aria-label="Original document">
-                    <div class="section-heading"><div><div class="section-kicker">SOURCE DOCUMENT</div><h3>Document and extracted details</h3></div><div class="viewer-controls"><button id="viewer-prev" class="secondary-button" type="button">Previous page</button><span id="viewer-page-label" class="subtle-label"></span><button id="viewer-next" class="secondary-button" type="button">Next page</button><button id="viewer-zoom-out" class="secondary-button" type="button" aria-label="Zoom out">−</button><button id="viewer-zoom-in" class="secondary-button" type="button" aria-label="Zoom in">+</button></div></div>
-                    <div class="viewer-shell"><div id="viewer-frame" class="viewer-frame"><img id="document-preview" alt="Original uploaded document page"><div id="bbox-highlight" class="bbox-highlight hidden"></div><div id="viewer-empty" class="viewer-empty hidden"></div></div><div id="viewer-thumbnails" class="viewer-thumbnails"></div></div>
+                <section id="document-viewer-section" class="result-section hidden" aria-label="Original document" data-i18n-attr="aria-label:viewer.original">
+                    <div class="section-heading"><div><div class="section-kicker" data-i18n="viewer.source">SOURCE DOCUMENT</div><h3 data-i18n="viewer.heading">Document and extracted details</h3></div><div class="viewer-controls"><button id="viewer-prev" class="secondary-button" type="button" data-i18n="viewer.previous">Previous page</button><span id="viewer-page-label" class="subtle-label"></span><button id="viewer-next" class="secondary-button" type="button" data-i18n="viewer.next">Next page</button><button id="viewer-zoom-out" class="secondary-button" type="button" aria-label="Zoom out" data-i18n-attr="aria-label:viewer.zoomOut">−</button><button id="viewer-zoom-in" class="secondary-button" type="button" aria-label="Zoom in" data-i18n-attr="aria-label:viewer.zoomIn">+</button></div></div>
+                    <div class="viewer-shell"><div id="viewer-frame" class="viewer-frame"><img id="document-preview" alt="Original uploaded document page" data-i18n-attr="alt:viewer.original"><div id="bbox-highlight" class="bbox-highlight hidden"></div><div id="viewer-empty" class="viewer-empty hidden"></div></div><div id="viewer-thumbnails" class="viewer-thumbnails"></div></div>
                 </section>
 
-                <section id="semantic-sections" class="semantic-sections" aria-label="Extracted bill details"></section>
+                <section id="semantic-sections" class="semantic-sections" aria-label="Extracted bill details" data-i18n-attr="aria-label:other.documentInfo"></section>
 
                 <section id="important-section" class="result-section hidden">
-                    <div class="section-heading"><div><div class="section-kicker">AT A GLANCE</div><h3>Important information</h3></div></div>
+                    <div class="section-heading"><div><div class="section-kicker" data-i18n="other.glance">AT A GLANCE</div><h3 data-i18n="other.important">Important information</h3></div></div>
                     <div id="important-grid" class="info-grid"></div>
                 </section>
 
                 <section id="domain-section" class="result-section hidden">
-                    <div class="section-heading"><div><div class="section-kicker">EXTRACTED DATA</div><h3 id="domain-heading">Document information</h3></div></div>
+                    <div class="section-heading"><div><div class="section-kicker" data-i18n="other.extracted">EXTRACTED DATA</div><h3 id="domain-heading" data-i18n="other.documentInfo">Document information</h3></div></div>
                     <div id="domain-grid" class="info-grid"></div>
                 </section>
 
                 <section id="tables-section" class="result-section hidden">
-                    <div class="section-heading"><div><div class="section-kicker">STRUCTURE</div><h3>Detected tables <span id="table-count" class="count-badge"></span></h3></div></div>
+                    <div class="section-heading"><div><div class="section-kicker" data-i18n="other.structure">STRUCTURE</div><h3><span data-i18n="other.tables">Detected tables</span> <span id="table-count" class="count-badge"></span></h3></div></div>
                     <div id="generic-tables-container" class="table-list"></div>
                 </section>
 
                 <section id="validation-section" class="result-section hidden">
-                    <div class="section-heading"><div><div class="section-kicker">CHECKS</div><h3>Validation</h3></div><span id="validation-summary" class="subtle-label"></span></div>
+                    <div class="section-heading"><div><div class="section-kicker" data-i18n="validation.kicker">CHECKS</div><h3 data-i18n="validation.heading">Validation</h3></div><span id="validation-summary" class="subtle-label"></span></div>
                     <div id="validation-checks-container" class="validation-list"></div>
                 </section>
 
                 <details id="other-section" class="disclosure result-section hidden">
-                    <summary><span><span class="section-kicker">MORE FROM THIS DOCUMENT</span><strong>Other document information</strong></span><span class="disclosure-count" id="other-count"></span></summary>
+                    <summary><span><span class="section-kicker" data-i18n="other.more">MORE FROM THIS DOCUMENT</span><strong data-i18n="other.heading">Other document information</strong></span><span class="disclosure-count" id="other-count"></span></summary>
                     <div class="disclosure-content">
                         <div id="generic-sections-container"></div>
                         <div id="generic-fields-container"></div>
@@ -99,23 +102,26 @@
                 </details>
 
                 <details class="disclosure technical-section">
-                    <summary><span><span class="section-kicker">FOR INSPECTION</span><strong>Technical details</strong></span><span class="subtle-label">JSON and source data</span></summary>
+                    <summary><span><span class="section-kicker" data-i18n="technical.kicker">FOR INSPECTION</span><strong data-i18n="technical.heading">Technical details</strong></span><span class="subtle-label" data-i18n="technical.source">JSON and source data</span></summary>
                     <div class="disclosure-content">
                         <div class="json-actions">
-                            <button type="button" data-json="raw" class="secondary-button">Raw IndicOCR JSON</button>
-                            <button type="button" data-json="normalized" class="secondary-button">Normalized document JSON</button>
-                            <button type="button" data-json="semantic" class="secondary-button">Semantic JSON</button>
-                            <button type="button" id="download-json-btn" class="secondary-button">Download JSON</button>
+                            <button type="button" data-json="raw" class="secondary-button" data-i18n="technical.raw">Raw IndicOCR JSON</button>
+                            <button type="button" data-json="normalized" class="secondary-button" data-i18n="technical.normalized">Normalized document JSON</button>
+                            <button type="button" data-json="semantic" class="secondary-button" data-i18n="technical.semantic">Semantic JSON</button>
+                            <button type="button" id="download-json-btn" class="secondary-button" data-i18n="technical.download">Download JSON</button>
                         </div>
-                        <div id="json-display-wrapper" class="json-view hidden"><div class="json-view-heading"><strong id="json-title">JSON</strong><button id="close-json" class="quiet-button" type="button">Close</button></div><pre><code id="json-code-block"></code></pre></div>
+                        <div id="json-display-wrapper" class="json-view hidden"><div class="json-view-heading"><strong id="json-title">JSON</strong><button id="close-json" class="quiet-button" type="button" data-i18n="technical.close">Close</button></div><pre><code id="json-code-block"></code></pre></div>
                     </div>
                 </details>
             </section>
-            <footer class="app-footer"><span>Smart Utility</span><span>Local document processing</span></footer>
+            <footer class="app-footer"><span>Smart Utility</span><span data-i18n="brand.footer">Local document processing</span></footer>
         </main>
     </div>
-    <div id="evidence-popover" class="evidence-popover hidden" role="dialog" aria-modal="true" aria-labelledby="evidence-title"><button type="button" id="close-evidence" class="quiet-button evidence-close">Close</button><div class="section-kicker">FIELD PROVENANCE</div><h2 id="evidence-title">Source evidence</h2><div id="evidence-content"></div></div>
+    <div id="evidence-popover" class="evidence-popover hidden" role="dialog" aria-modal="true" aria-labelledby="evidence-title"><button type="button" id="close-evidence" class="quiet-button evidence-close" data-i18n="common.close">Close</button><div class="section-kicker" data-i18n="evidence.kicker">FIELD PROVENANCE</div><h2 id="evidence-title" data-i18n="evidence.heading">Source evidence</h2><div class="evidence-presentation-controls"><button type="button" id="show-evidence-original" class="quiet-button" data-i18n="common.showOriginal">Show original</button><button type="button" id="show-evidence-translation" class="quiet-button" data-i18n="common.showTranslation">Show translation</button></div><div id="evidence-translation-status" class="subtle-label" aria-live="polite"></div><div id="evidence-content"></div></div>
     <div id="popover-backdrop" class="popover-backdrop hidden"></div>
+    <script src="/static/i18n/languages.js"></script>
+    <script src="/static/i18n/catalogs.js"></script>
+    <script src="/static/i18n/index.js"></script>
     <script src="/static/bill-utils.js"></script>
     <script src="/static/app.js"></script>
 </body>

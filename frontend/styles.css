@@ -24,6 +24,10 @@ button { cursor: pointer; }
 button:disabled { cursor: not-allowed; opacity: .45; }
 .app-shell { max-width: 1320px; margin: 0 auto; padding: 0 36px; }
 .topbar { height: 78px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--line); }
+.topbar-tools { display:flex; align-items:center; gap:14px; }
+.language-control select { max-width:min(38vw,210px); padding:7px 26px 7px 9px; border:1px solid var(--line-strong); border-radius:6px; background:#fff; color:var(--ink); font-size:11px; }
+.language-control select:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.sr-only { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; border:0; }
 .brand { display: inline-flex; align-items: center; gap: 11px; color: inherit; text-decoration: none; transition: opacity .15s ease; }
 .brand:hover { opacity: .9; }
 .brand-mark { display: grid; place-items: center; width: 36px; height: 36px; border-radius: 9px; background: linear-gradient(135deg, var(--accent) 0%, #1c7c60 100%); color: #fff; font-size: 16px; font-weight: 750; letter-spacing: -.02em; box-shadow: 0 2px 6px rgba(23, 107, 82, 0.2); }
@@ -36,6 +40,8 @@ button:disabled { cursor: not-allowed; opacity: .45; }
     50% { box-shadow: 0 0 0 6px #d1ebd8; }
 }
 .status-note { color: #929a92; margin-left: 6px; }
+[dir="rtl"] .bill-hero-meta { text-align:left; }
+[dir="rtl"] .generic-doc-table th, [dir="rtl"] .generic-doc-table td { text-align:right; }
 main { max-width: 1120px; margin: 0 auto; }
 .workspace { padding: 57px 0 42px; }
 .section-kicker { color: #778179; font-size: 10px; font-weight: 700; letter-spacing: .12em; }
@@ -211,6 +217,8 @@ h1 { margin: 7px 0 5px; font-size: clamp(25px, 4vw, 31px); line-height: 1.2; let
     .app-shell { padding: 0 19px; }
     .topbar { height: 68px; }
     .status-note { display: none; }
+    .topbar-tools { gap:8px; }
+    .language-control select { max-width:38vw; }
     .workspace { padding-top: 38px; }
     .upload-form { grid-template-columns: 1fr; }
     .drop-zone, .drop-zone.compact { min-height: 150px; }

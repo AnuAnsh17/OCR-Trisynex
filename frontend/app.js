@@ -9,18 +9,21 @@
     const filePanel = byId("file-panel"), fileList = byId("selected-files-list"), processButton = byId("process-btn");
     const processingPanel = byId("processing-panel"), errorPanel = byId("error-panel"), results = byId("results-container");
     const picker = byId("document-picker"), pickerWrap = byId("document-picker-wrap");
+    const i18n = window.SmartUtilityI18n;
+    const t = (key, params) => i18n?.translate(key, params) ?? key;
     let selectedFiles = [], documents = [], activeDoc = null, elapsedTimer = null, startedAt = 0;
 
     const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
     const humanize = value => String(value ?? "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/^./, c => c.toUpperCase());
     const isEmpty = value => value === null || value === undefined || value === "" || (Array.isArray(value) && value.length === 0);
+    const hasIndicScript = value => /[\u0900-\u0D7F\u1C50-\u1C7F\u0600-\u06FF\u0750-\u077F\u08A0-\u08FF\uABC0-\uABFF]/u.test(String(value ?? ""));
     const formatValue = value => {
         if (isEmpty(value)) return "";
-        if (typeof value === "boolean") return value ? "Yes" : "No";
+        if (typeof value === "boolean") return value ? t("common.yes") : t("common.no");
         if (typeof value === "object") return Array.isArray(value) ? value.map(formatValue).filter(Boolean).join(", ") : "";
         return String(value);
     };
-    const fileSize = size => size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+    const fileSize = size => size < 1024 * 1024 ? `${i18n?.formatLocalizedNumber(Math.max(1, Math.round(size / 1024))) ?? Math.max(1, Math.round(size / 1024))} KB` : `${i18n?.formatLocalizedNumber(size / (1024 * 1024),i18n.getLanguage(),{maximumFractionDigits:1}) ?? (size / (1024 * 1024)).toFixed(1)} MB`;
     const fileType = file => (file.name.split(".").pop() || "FILE").toUpperCase();
     utils = utils || window.BillUtils;
 
@@ -53,15 +56,15 @@
         if (!selectedFiles.length) { clearFiles(); return; }
         filePanel.classList.remove("hidden");
         dropZone.classList.add("compact");
-        byId("file-count").textContent = `${selectedFiles.length} ${selectedFiles.length === 1 ? "file" : "files"}`;
+        byId("file-count").textContent = `${i18n?.formatLocalizedNumber(selectedFiles.length) ?? selectedFiles.length} ${t(selectedFiles.length === 1 ? "upload.file" : "upload.files")}`;
         const imagesCount = selectedFiles.filter(file => /\.(png|jpe?g)$/i.test(file.name)).length;
         byId("group-images-row").classList.toggle("hidden", imagesCount < 2);
         fileList.innerHTML = selectedFiles.map((file, index) => `
             <li class="file-row" data-index="${index}">
                 <span class="file-type-mark">${escapeHtml(fileType(file))}</span>
                 <span class="file-details"><strong title="${escapeHtml(file.name)}">${escapeHtml(file.name)}</strong><small>${escapeHtml(fileType(file))} · ${fileSize(file.size)}</small></span>
-                <span class="file-order-controls"><button type="button" class="icon-button" data-move="${index}" data-by="-1" aria-label="Move ${escapeHtml(file.name)} up" ${index === 0 ? "disabled" : ""}>↑</button><button type="button" class="icon-button" data-move="${index}" data-by="1" aria-label="Move ${escapeHtml(file.name)} down" ${index === selectedFiles.length - 1 ? "disabled" : ""}>↓</button></span>
-                <button type="button" class="icon-button remove-file" data-remove="${index}" aria-label="Remove ${escapeHtml(file.name)}">×</button>
+                <span class="file-order-controls"><button type="button" class="icon-button" data-move="${index}" data-by="-1" aria-label="${escapeHtml(t("upload.moveUp",{name:file.name}))}" ${index === 0 ? "disabled" : ""}>↑</button><button type="button" class="icon-button" data-move="${index}" data-by="1" aria-label="${escapeHtml(t("upload.moveDown",{name:file.name}))}" ${index === selectedFiles.length - 1 ? "disabled" : ""}>↓</button></span>
+                <button type="button" class="icon-button remove-file" data-remove="${index}" aria-label="${escapeHtml(t("upload.remove",{name:file.name}))}">×</button>
             </li>`).join("");
     }
     fileList.addEventListener("click", event => {
@@ -85,8 +88,8 @@
         setBusy(true);
         errorPanel.classList.add("hidden"); results.classList.add("hidden");
         processingPanel.classList.remove("hidden");
-        byId("processing-title").textContent = "Processing your document";
-        byId("processing-message").textContent = "Smart Utility is working locally. The current API reports results when processing finishes.";
+        byId("processing-title").textContent = t("processing.title");
+        byId("processing-message").textContent = t("processing.message");
         startedAt = Date.now();
         updateElapsed();
         elapsedTimer = window.setInterval(updateElapsed, 1000);
@@ -115,10 +118,10 @@
     });
     function setBusy(busy) {
         processButton.disabled = busy;
-        processButton.querySelector("span:first-child").textContent = busy ? "Processing…" : "Process document";
+        processButton.querySelector("span:first-child").textContent = busy ? t("processing.title") : t("upload.process");
         processingPanel.setAttribute("aria-busy", String(busy));
     }
-    function updateElapsed() { byId("processing-elapsed").textContent = `Elapsed ${Math.floor((Date.now() - startedAt) / 1000)}s`; }
+    function updateElapsed() { byId("processing-elapsed").textContent = t("processing.elapsed",{seconds:Math.floor((Date.now() - startedAt) / 1000)}); }
     function renderError(error) {
         errorPanel.classList.remove("hidden");
         errorPanel.innerHTML = `<strong>Processing failed</strong><p>${escapeHtml(error.message || "The server could not process this upload.")}</p><div class="error-actions"><button type="button" id="retry-button" class="secondary-button">Try again</button><button type="button" id="back-button" class="quiet-button">Back to upload</button></div>`;
@@ -137,8 +140,8 @@
         const raw = data.raw_ocr || {}, pages = raw.pages || [];
         const failedPages = pages.filter(page => page.status === "failed").length;
         const status = data.status || raw.status || "unknown";
-        byId("result-heading").textContent = status === "completed" ? "Processing complete" : status === "completed_with_errors" ? "Completed with warnings" : status === "failed" ? "Processing failed" : "Processing finished";
-        byId("result-status").textContent = humanize(status);
+        byId("result-heading").textContent = status === "completed" ? t("processing.complete") : status === "completed_with_errors" ? t("processing.warnings") : status === "failed" ? t("processing.failed") : t("processing.finished");
+        byId("result-status").textContent = t(`status.${status}`) === `status.${status}` ? humanize(status) : t(`status.${status}`);
         byId("result-status").className = `result-pill ${status === "failed" ? "is-error" : status === "completed_with_errors" ? "is-warning" : "is-success"}`;
         byId("result-filename").textContent = doc.filename || (raw.sources || []).map(source => source.filename).join(", ") || "Uploaded document";
         const timingText = data.timing?.total_ms 
@@ -172,49 +175,51 @@
         renderValidation(data.validation || {});
         renderOther(normalized, semantic, data.error);
     }
-    const displayLabel = key => humanize(key);
-    const formatCurrency = value => utils.formatCurrency(value);
+    const displayLabel = (key, originalLabel = "") => i18n?.getLocalizedFieldLabel(key, i18n.getLanguage(), originalLabel) || originalLabel || humanize(String(key).split(".").pop());
+    const formatCurrency = value => i18n?.formatLocalizedCurrency(value) ?? utils.formatCurrency(value);
     const isMoneyKey = key => /amount|dues|arrears|rebate|payable|surcharge|security_deposit|charges|subsidy|gross|net_payable|rate/i.test(key);
     const hasData = value => !isEmpty(value) && (typeof value !== "object" || Object.keys(value).length > 0);
     function renderBillOverview(semantic, status) {
         const section = byId("bill-overview"), money = semantic.money || {}, provider = semantic.provider || {}, customer = semantic.customer || {}, account = semantic.account || {}, bill = semantic.bill || {}, meter = semantic.meter || {};
         const payable = utils.payable(money), amount = payable?.value;
         section.classList.toggle("hidden", !semantic || !Object.keys(semantic).length);
-        byId("payable-amount").textContent = amount == null ? "Not detected" : formatCurrency(amount);
-        byId("payable-original").textContent = amount == null ? "No payable amount was returned by the extractor" : `Extracted ${displayLabel(payable.field.split(".").pop())}: ${formatValue(amount)}`;
-        byId("bill-provider").textContent = formatValue(provider.name || semantic.domain || "Electricity bill");
-        byId("bill-customer").textContent = formatValue(customer.name || customer.name_local || "Customer not detected");
-        byId("bill-account").textContent = formatValue(account.account_number || account.consumer_number || account.customer_id || "Account number not detected");
-        const entries = [["Bill month", bill.bill_month], ["Bill date", bill.bill_date], ["Due date", bill.due_date], ["Units consumed", meter.units_consumed], ["Status", semantic.bill_status || ""], ["Extraction", humanize(status)]] .filter(([, value]) => hasData(value));
+        byId("payable-amount").textContent = amount == null ? t("overview.notDetected") : formatCurrency(amount);
+        byId("payable-original").textContent = amount == null ? t("overview.noPayable") : t("overview.extracted", {field:displayLabel(payable.field),value:formatValue(amount)});
+        byId("bill-provider").textContent = formatValue(provider.name || semantic.domain || t("overview.provider"));
+        byId("bill-customer").textContent = formatValue(customer.name || customer.name_local || t("overview.customerMissing"));
+        byId("bill-account").textContent = formatValue(account.account_number || account.consumer_number || account.customer_id || t("overview.accountMissing"));
+        const entries = [[t("overview.billMonth"), bill.bill_month], [t("overview.billDate"), bill.bill_date], [t("overview.dueDate"), bill.due_date], [t("overview.units"), meter.units_consumed], [t("overview.status"), semantic.bill_status || ""], [t("overview.extraction"), humanize(status)]] .filter(([, value]) => hasData(value));
         byId("overview-grid").innerHTML = entries.map(([label, value]) => `<div><span>${escapeHtml(label)}</span><strong>${escapeHtml(formatValue(value))}</strong></div>`).join("");
     }
     const sectionOrder = ["provider", "customer", "account", "bill", "connection", "money", "charges", "meter", "consumption_history", "tariff_slabs", "solar_net_metering", "payment", "security_deposit", "provider_specific_fields", "candidates"];
     function renderSemanticSections(semantic) {
         const root = byId("semantic-sections"), evidence = semantic.evidence || [], candidates = semantic.candidates || {};
-        const titles = { provider:"Electricity provider", customer:"Customer details", account:"Account details", bill:"Bill details", connection:"Connection details", money:"Financial breakdown", charges:"Itemized charges", meter:"Meter and consumption", consumption_history:"Consumption history", tariff_slabs:"Tariff slabs", solar_net_metering:"Solar and net metering", payment:"Payment details", security_deposit:"Security deposit", provider_specific_fields:"Provider specific information", candidates:"Fields needing review" };
+        const titleKeys = {provider:"provider",customer:"customer",account:"account",bill:"bill",connection:"connection",money:"money",charges:"charges",meter:"meter",consumption_history:"history",tariff_slabs:"tariffs",solar_net_metering:"solar",payment:"payment",security_deposit:"deposit",provider_specific_fields:"specific",candidates:"candidates"};
+        const titles = Object.fromEntries(Object.entries(titleKeys).map(([key, catalogKey])=>[key,t(`sections.${catalogKey}`)]));
         root.innerHTML = sectionOrder.map(groupKey => {
             let value = semantic[groupKey];
             if (groupKey === "candidates") value = candidates;
             if (!hasData(value)) return "";
             if (groupKey === "charges") return renderDynamicTable(titles[groupKey], value, groupKey);
             if (groupKey === "tariff_slabs" || groupKey === "consumption_history") return renderDynamicTable(titles[groupKey], value, groupKey);
-            if (groupKey === "candidates") return `<details class="semantic-panel"><summary>${escapeHtml(titles[groupKey])}<span class="subtle-label">${Object.keys(value).length} candidate fields</span></summary><div class="semantic-panel-body">${Object.entries(value).map(([path, items]) => `<h4>${escapeHtml(displayLabel(path))}</h4>${renderFieldGrid(items.map((item, index) => ({ key:`Candidate ${index+1}`, value:item.value, path, evidence:[item], candidate:true })))}`).join("")}</div></details>`;
+            if (groupKey === "candidates") return `<details class="semantic-panel"><summary>${escapeHtml(titles[groupKey])}<span class="subtle-label">${t("sections.candidateFields",{count:Object.keys(value).length})}</span></summary><div class="semantic-panel-body">${Object.entries(value).map(([path, items]) => `<h4>${escapeHtml(displayLabel(path))}</h4>${renderFieldGrid((Array.isArray(items)?items:[items]).map((item, index) => ({ key:`${t("sections.candidates")} ${index+1}`, value:item?.value ?? item, path, evidence:item?.evidence||[item].filter(Boolean), candidate:true })))}`).join("")}</div></details>`;
             const items = flattenFields(value, groupKey, evidence);
             if (!items.length) return "";
-            return `<details class="semantic-panel" ${["money", "provider", "customer"].includes(groupKey) ? "open" : ""}><summary>${escapeHtml(titles[groupKey])}<span class="subtle-label">${items.length} fields</span></summary><div class="semantic-panel-body">${renderFieldGrid(items)}</div></details>`;
+            return `<details class="semantic-panel" ${["money", "provider", "customer"].includes(groupKey) ? "open" : ""}><summary>${escapeHtml(titles[groupKey])}<span class="subtle-label">${t("sections.fields",{count:items.length})}</span></summary><div class="semantic-panel-body">${renderFieldGrid(items)}</div></details>`;
         }).join("");
         root.querySelectorAll("[data-field-path]").forEach(button => button.addEventListener("click", () => showEvidence(button.dataset.fieldPath, button.dataset.evidence)));
     }
     function flattenFields(value, prefix, evidence) {
-        return utils.flattenFields(value,prefix,evidence).map(field=>({...field,key:displayLabel(field.path.split(".").pop())}));
+        return utils.flattenFields(value,prefix,evidence).map(field=>({...field,key:displayLabel(field.path,field.evidence?.[0]?.source_label||"")}));
     }
     function renderFieldGrid(items) {
         return `<div class="semantic-grid">${items.map(item => {
             const evidence = item.evidence || [], path = item.path || "";
             const value = item.value;
-            const shown = utils.formatField(path, value);
+            const rawFormatted = utils.formatField(path, value);
+            const shown = /(^|\.)(bill_date|printed_date|due_date|disconnection_date|connection_date|previous_reading_date|current_reading_date|last_payment_date|billing_period_start|billing_period_end)$/i.test(path) ? (i18n?.formatLocalizedDate(value) ?? rawFormatted) : isMoneyKey(path) && (typeof value === "number" || /^-?\d[\d,.]*$/.test(String(value))) ? formatCurrency(value) : rawFormatted;
             const confidence = evidence.map(entry => entry.confidence).filter(conf => conf !== null && conf !== undefined);
-            const status = item.candidate || evidence.some(entry=>entry.needs_review) ? "Needs review" : confidence.length ? `OCR confidence: ${confidence.map(conf => `${Math.round(conf * 100)}%`).join(", ")}` : evidence.length ? "Evidence linked · confidence unavailable" : "Evidence not returned";
+            const status = item.candidate || evidence.some(entry=>entry.needs_review) ? t("status.needsReview") : confidence.length ? `${t("evidence.confidence")}: ${confidence.map(conf => `${Math.round(conf * 100)}%`).join(", ")}` : evidence.length ? t("evidence.linkedNoConfidence") : t("evidence.notReturned");
             const encodedEvidence = encodeURIComponent(JSON.stringify(evidence));
             return `<button type="button" class="semantic-field ${item.candidate || evidence.some(entry=>entry.needs_review) ? "needs-review" : ""}" data-field-path="${escapeHtml(path)}" data-evidence="${escapeHtml(encodedEvidence)}"><span>${escapeHtml(item.key)}<i>${escapeHtml(status)}</i></span><strong>${escapeHtml(shown)}</strong>${evidence[0]?.source_label ? `<small>${escapeHtml(evidence[0].source_label)} · Original OCR label</small>` : ""}${evidence[0]?.source_text ? `<small lang="und">${escapeHtml(evidence[0].source_text)}</small>` : ""}</button>`;
         }).join("")}</div>`;
@@ -279,11 +284,23 @@
         const checks = validation.checks || [], section = byId("validation-section");
         section.classList.toggle("hidden", !checks.length && !validation.status);
         byId("validation-summary").textContent = validation.status ? humanize(validation.status) : "";
-        byId("validation-checks-container").innerHTML = checks.map(check => {
+        byId("validation-checks-container").innerHTML = checks.map((check,index) => {
             const state = String(check.status || "unknown").toLowerCase();
             const detail = check.details ? `<details class="check-details"><summary>Details</summary><pre>${escapeHtml(JSON.stringify(check.details, null, 2))}</pre></details>` : "";
-            return `<article class="validation-item ${escapeHtml(state)}"><span class="validation-icon" aria-hidden="true">${state === "passed" ? "✓" : state === "warning" ? "!" : state === "conflict" || state === "failed" ? "×" : "·"}</span><div><strong>${escapeHtml(humanize(check.name || "Check"))}</strong><p>${escapeHtml(check.message || "")}</p>${detail}</div><span class="validation-state">${escapeHtml(humanize(state))}</span></article>`;
+            return `<article class="validation-item ${escapeHtml(state)}"><span class="validation-icon" aria-hidden="true">${state === "passed" ? "✓" : state === "warning" ? "!" : state === "conflict" || state === "failed" ? "×" : "·"}</span><div><strong>${escapeHtml(humanize(check.name || "Check"))}</strong><p data-validation-message="${index}" lang="en">${escapeHtml(check.message || "")}</p><small class="translation-state" data-validation-translation="${index}"></small>${detail}</div><span class="validation-state">${escapeHtml(humanize(state))}</span></article>`;
         }).join("");
+        const target=i18n?.getLanguage() || "en";
+        const renderedDocument=activeDoc;
+        if (target !== "en") checks.forEach((check,index)=>{
+            if (!check.message) return;
+            i18n.translateText(check.message,{source:"en",target}).then(result=>{
+                const message=byId("validation-checks-container").querySelector(`[data-validation-message="${index}"]`);
+                const note=byId("validation-checks-container").querySelector(`[data-validation-translation="${index}"]`);
+                if (!message || !note || activeDoc!==renderedDocument || i18n.getLanguage()!==target) return;
+                if (result.translated) {message.textContent=result.text; message.lang=target; note.textContent="";}
+                else {note.textContent=t("translation.unavailable");}
+            });
+        });
     }
     function renderOther(normalized, semantic, processingError) {
         const sections = normalized.sections || [], fields = normalized.fields || [], visuals = normalized.visual_elements || [];
@@ -300,7 +317,7 @@
         byId("additional-data-container").innerHTML = `${processingError ? `<div class="error-inline"><strong>Processing error</strong><p>${escapeHtml(processingError)}</p></div>` : ""}${addFields.length ? `<h4>Additional extracted fields</h4>${renderGenericFields(addFields)}` : ""}${addTables.length ? `<h4>Additional tables</h4>${renderTablesMarkup(addTables)}` : ""}${addSections.length ? `<h4>Additional sections</h4>${addSections.map(section => `<details class="other-disclosure"><summary>${escapeHtml(section.title || "Section")} · Page ${escapeHtml(section.page || "—")}</summary><pre>${escapeHtml(section.content || "")}</pre></details>`).join("")}` : ""}${addElements.length ? `<h4>Additional visual elements</h4>${addElements.map(element => `<details class="other-disclosure"><summary>${escapeHtml(humanize(element.type || "Element"))} · Page ${escapeHtml(element.page || "—")}</summary><pre>${escapeHtml(JSON.stringify(element, null, 2))}</pre></details>`).join("")}` : ""}${unmapped.length ? `<h4>Unmapped OCR blocks</h4>${unmapped.map((block,index)=>`<details class="other-disclosure"><summary>Block ${index+1} · Page ${escapeHtml(block.page || "—")}</summary><pre>${escapeHtml(JSON.stringify(block,null,2))}</pre></details>`).join("")}` : ""}${pageTexts.length ? `<h4>Full page OCR text</h4>${pageTexts.map(page=>`<details class="other-disclosure"><summary>Page ${escapeHtml(page.page_number)} · ${escapeHtml(page.source_filename||page.source_id||"")}</summary><pre>${escapeHtml(page.full_text)}</pre></details>`).join("")}` : ""}`;
     }
     function renderGenericFields(fields) {
-        return `<div class="table-scroll"><table class="generic-doc-table"><thead><tr><th>Original label</th><th>Value</th><th>Page</th><th>OCR confidence</th><th>Mapping</th></tr></thead><tbody>${fields.map(field => { const source=field.source||{}, sourceId=source.source_id||field.source_id, sourcePage=source.source_page_number??field.source_page_number; const mapped=sourceId&&sourcePage!=null ? activeDoc?.semantic?.evidence?.find(item=>item.source_label===field.label&&item.source_id===sourceId&&Number(item.source_page_number)===Number(sourcePage)) : null; const local=/[\u0900-\u0D7F]/u.test(String(field.label||"")); const mapping=mapped ? displayLabel(mapped.canonical_field || mapped.field) : local ? "Needs review · original local label" : "Unmapped"; return `<tr><td lang="und">${escapeHtml(field.label || field.field_id || "Field")}</td><td>${escapeHtml(formatValue(field.value))}</td><td>${escapeHtml(field.page || "")}</td><td>${field.confidence == null ? "Not reported" : escapeHtml(`${Math.round(field.confidence*100)}%`)}</td><td>${escapeHtml(mapping)}</td></tr>`; }).join("")}</tbody></table></div>`;
+        return `<div class="table-scroll"><table class="generic-doc-table"><thead><tr><th>${t("other.originalLabel")}</th><th>${t("other.value")}</th><th>${t("other.page")}</th><th>${t("other.confidence")}</th><th>${t("other.mapping")}</th></tr></thead><tbody>${fields.map(field => { const source=field.source||{}, sourceId=source.source_id||field.source_id, sourcePage=source.source_page_number??field.source_page_number; const mapped=sourceId&&sourcePage!=null ? activeDoc?.semantic?.evidence?.find(item=>item.source_label===field.label&&item.source_id===sourceId&&Number(item.source_page_number)===Number(sourcePage)) : null; const local=hasIndicScript(field.label); const mapping=mapped ? displayLabel(mapped.canonical_field || mapped.field) : local ? t("other.localReview") : t("other.unmappedValue"); return `<tr><td lang="und">${escapeHtml(field.label || field.field_id || "Field")}</td><td>${escapeHtml(formatValue(field.value))}</td><td>${escapeHtml(field.page || "")}</td><td>${field.confidence == null ? t("evidence.notReported") : escapeHtml(`${Math.round(field.confidence*100)}%`)}</td><td>${escapeHtml(mapping)}</td></tr>`; }).join("")}</tbody></table></div>`;
     }
     function renderTablesMarkup(tables) {
         return tables.map((table, index) => {
@@ -313,17 +330,36 @@
         const list = activeDoc?.semantic?.evidence || [];
         return utils.getEvidence(list, path);
     }
+    let lastEvidence = null;
     function showEvidence(path, encoded = "") {
         let matches = [];
         try { matches = encoded ? JSON.parse(decodeURIComponent(encoded)) : findEvidence(path); } catch { matches = findEvidence(path); }
+        lastEvidence = {path,matches};
+        renderEvidenceContent(path,matches);
         const backdrop = byId("popover-backdrop"), popover = byId("evidence-popover");
-        byId("evidence-title").textContent = humanize(path.split(".").slice(-1)[0]);
-        byId("evidence-content").innerHTML = matches.length ? matches.map(item => `<dl class="evidence-list">${[
-            ["Canonical field", item.field || path], ["Original label", item.source_label || "Not provided"], ["Source", item.source_page_number ? `Page ${item.source_page_number}${item.source_id ? ` · ${item.source_id}` : ""}` : item.page ? `Page ${item.page}${item.source_id ? ` · ${item.source_id}` : ""}` : "Not reported"], ["Table", item.source_table || item.table || "Not reported"], ["OCR text", item.source_text || item.text || "Not reported"], ["OCR confidence", item.confidence == null ? "Not reported" : `${Math.round(item.confidence * 100)}%`], ["Review state", item.needs_review ? "Needs review" : "Not assessed"], ["Extracted value", formatValue(item.original_value ?? item.value)], ["Normalized value", formatValue(item.value)], ["Bounding box", item.bbox ? JSON.stringify(item.bbox) : "Not reported"]
-        ].map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>`).join("") : `<p class="subtle-label">The API did not return source evidence for this field.</p>`;
-        if (matches[0]?.page) setViewerPage(matches[0].page, matches[0].bbox, matches[0]);
         backdrop.classList.remove("hidden"); popover.classList.remove("hidden");
+        if (matches[0]?.source_page_number ?? matches[0]?.page) setViewerPage(matches[0].source_page_number ?? matches[0].page, matches[0].bbox, matches[0]);
     }
+    function renderEvidenceContent(path, matches, translated = null) {
+        byId("evidence-title").textContent = displayLabel(path);
+        byId("evidence-content").innerHTML = matches.length ? matches.map((item,index) => `<dl class="evidence-list">${[
+            [t("evidence.canonical"), item.field || path], [t("evidence.originalLabel"), translated?.[index]?.label || item.source_label || t("evidence.notProvided")], [t("evidence.source"), item.source_page_number != null ? `${t("viewer.page",{current:item.source_page_number,total:item.total_pages ?? "?"})}${item.source_id ? ` · ${item.source_id}` : ""}` : item.page != null ? `Page ${item.page}${item.source_id ? ` · ${item.source_id}` : ""}` : t("evidence.notReported")], [t("evidence.table"), item.source_table || item.table || t("evidence.notReported")], [t("evidence.ocrText"), translated?.[index]?.text || item.source_text || item.text || t("evidence.notReported")], [t("evidence.confidence"), item.confidence == null ? t("evidence.notReported") : `${Math.round(item.confidence * 100)}%`], [t("evidence.review"), item.needs_review ? t("evidence.needsReview") : t("evidence.notAssessed")], [t("evidence.extracted"), formatValue(item.original_value ?? item.value)], [t("evidence.normalized"), formatValue(item.value)], [t("evidence.bbox"), item.bbox ? JSON.stringify(item.bbox) : t("evidence.notReported")]
+        ].map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>`).join("") : `<p class="subtle-label">The API did not return source evidence for this field.</p>`;
+        if (!translated) byId("evidence-translation-status").textContent = "";
+    }
+    byId("show-evidence-original").addEventListener("click", () => { if(lastEvidence)renderEvidenceContent(lastEvidence.path,lastEvidence.matches); });
+    byId("show-evidence-translation").addEventListener("click", async () => {
+        if (!lastEvidence) return;
+        byId("evidence-translation-status").textContent = t("translation.loading");
+        const locale=i18n?.getLanguage() || "en";
+        const translated=await Promise.all(lastEvidence.matches.map(async item=>{
+            const sourceText=String(item.source_text||item.text||""); const label=String(item.source_label||"");
+            const [text,labelResult]=await Promise.all([i18n?.translateText(sourceText,{target:locale}),i18n?.translateText(label,{target:locale})]);
+            return {text:text?.translated?text.text:sourceText,label:labelResult?.translated?labelResult.text:label};
+        }));
+        renderEvidenceContent(lastEvidence.path,lastEvidence.matches,translated);
+        byId("evidence-translation-status").textContent=translated.every((item,index)=>item.text===String(lastEvidence.matches[index].source_text||lastEvidence.matches[index].text||"")&&item.label===String(lastEvidence.matches[index].source_label||"")) ? t("translation.notConfigured") : "";
+    });
     function closeEvidence() { byId("evidence-popover").classList.add("hidden"); byId("popover-backdrop").classList.add("hidden"); }
     byId("close-evidence").addEventListener("click", closeEvidence);
     byId("popover-backdrop").addEventListener("click", closeEvidence);
@@ -403,6 +439,21 @@
         const link = document.createElement("a");
         link.href = url; link.download = `${activeDoc.document_id || "smart-utility-document"}.json`; link.click();
         URL.revokeObjectURL(url);
+    }
+    const languageSelector = byId("language-selector");
+    if (languageSelector && i18n) {
+        languageSelector.innerHTML = i18n.getSupportedLanguages().map(language => `<option value="${escapeHtml(language.id)}" lang="${escapeHtml(language.locale)}" dir="${language.direction}">${escapeHtml(language.nativeName)} · ${escapeHtml(language.name)}${language.catalogComplete ? "" : " · English fallback"}</option>`).join("");
+        i18n.initI18n(document, {selector:languageSelector,onChange:()=>{
+            if (selectedFiles.length) renderFiles();
+            if (!activeDoc) return;
+            const priorPage=viewerPages[viewerPageIndex];
+            renderResult(activeDoc);
+            if (priorPage) {
+                const restored=viewerPages.findIndex(page=>page.source_id===priorPage.source_id&&Number(page.page_number)===Number(priorPage.page_number));
+                if (restored>=0) {viewerPageIndex=restored;renderViewerPage();}
+            }
+            if (!byId("evidence-popover").classList.contains("hidden") && lastEvidence) renderEvidenceContent(lastEvidence.path,lastEvidence.matches);
+        }});
     }
     }
     return { init, getEvidence: utils.getEvidence, payable: utils.payable, formatCurrency: utils.formatCurrency, formatField: utils.formatField, mapBBox: utils.mapBBox, flattenSemanticFields:utils.flattenFields };
