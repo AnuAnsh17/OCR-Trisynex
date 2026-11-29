@@ -17,6 +17,12 @@ FIXTURE = ROOT / "data" / "ocr_results" / "3f5ec0f9174d" / "indicocr_raw.json"
 
 
 class PagePipelineTests(unittest.TestCase):
+    def test_digital_pdf_extraction_does_not_invent_confidence_scores(self):
+        from backend.services.ocr_service import extract_digital_pdf_page
+        result = extract_digital_pdf_page(ROOT / "data" / "uploads" / "test_bill.pdf", 0, "page_001.png")
+        self.assertTrue(result["blocks"])
+        self.assertTrue(all(block.get("conf") is None for block in result["blocks"]))
+
     def test_pdf_pages_are_ordered(self):
         from backend.services.ocr_service import rasterize_pdf
         pdf = ROOT / "data" / "uploads" / "test_bill.pdf"
@@ -49,21 +55,46 @@ class PagePipelineTests(unittest.TestCase):
 
 class GenericAndSemanticTests(unittest.TestCase):
     def test_explicit_local_label_mappings_are_unicode_and_canonical(self):
-        self.assertEqual(canonical_local_field("ग्राहकाचे नाव"), "customer.name")
-        self.assertEqual(canonical_local_field("ગ્રાહકનું નામ"), "customer.name")
-        self.assertEqual(canonical_local_field("গ্ৰাহকৰ নাম"), "customer.name")
+        self.assertEqual(canonical_local_field("कुल देय राशि / Payable Amount"), "money.payable_amount")
+        self.assertEqual(canonical_local_field("सुरक्षा ठेव जमा (रु)"), "security_deposit.amount")
+        self.assertIsNone(canonical_local_field("જીએસી વિલીનટેર"))
+        self.assertIsNone(canonical_local_field("গ্ৰাহকৰ নাম"))
         self.assertEqual(canonical_local_field("અજ્ઞાત OCR લેબલ"), None)
 
-    def test_local_customer_label_preserves_value_and_exact_evidence_path(self):
+    def test_actual_extracted_bill_labels_map_without_merging_financial_fields(self):
+        # Exact labels were observed in the saved IndicOCR electricity-bill extracts.
+        self.assertEqual(canonical_local_field("\u0935\u0930\u094d\u0924\u092e\u093e\u0928 \u092c\u093f\u0932 \u0930\u093e\u0936\u093f /Current Bill Amount"), "money.current_bill_amount")
+        self.assertEqual(canonical_local_field("\u0915\u0941\u0932 \u0926\u0947\u092f \u0930\u093e\u0936\u093f / Payable Amount"), "money.payable_amount")
+        self.assertEqual(canonical_local_field("\u092c\u0915\u093e\u092f\u093e \u0927\u0928\u0930\u093e\u0936\u093f / Arrear Amount"), "money.arrears")
+        self.assertEqual(canonical_local_field("\u0926\u0947\u092f \u0924\u093f\u0925\u093f / Due Date"), "bill.due_date")
+        self.assertEqual(canonical_local_field("\u0938\u0941\u0930\u0915\u094d\u0937\u093e \u0920\u0947\u0935 \u091c\u092e\u093e (\u0930\u0941)"), "security_deposit.amount")
+
+    def test_actual_extracted_financial_fields_keep_source_and_local_page(self):
+        raw = {"pages":[
+            {"page_number":1,"page_order":1,"source_id":"source_001","source_page_number":1,"result":{"width":600,"height":800,"blocks":[{"label":"Text","type":"Text","conf":0.9,"bbox_xyxy":[10,10,200,50],"text":"\u0935\u0930\u094d\u0924\u092e\u093e\u0928 \u092c\u093f\u0932 \u0930\u093e\u0936\u093f /Current Bill Amount: 2414.98\n\u0915\u0941\u0932 \u0926\u0947\u092f \u0930\u093e\u0936\u093f / Payable Amount: 2537.00\n\u092c\u0915\u093e\u092f\u093e \u0927\u0928\u0930\u093e\u0936\u093f / Arrear Amount: -0.49\n\u0926\u0947\u092f \u0924\u093f\u0925\u093f / Due Date: 15-Oct-2026"}]}},
+            {"page_number":1,"page_order":2,"source_id":"source_002","source_page_number":1,"result":{"width":600,"height":800,"blocks":[{"label":"Text","type":"Text","conf":0.8,"bbox_xyxy":[10,10,200,50],"text":"\u0938\u0941\u0930\u0915\u094d\u0937\u093e \u0920\u0947\u0935 \u091c\u092e\u093e (\u0930\u0941): 500"},{"label":"Header","type":"Text","conf":0.8,"bbox_xyxy":[10,60,400,90],"text":"Electricity Distribution Utility"}]}}
+        ]}
+        document = GenericDocumentBuilder().build("localized-finances", "group.jpg", raw)
+        semantic = ElectricityBillAdapter().adapt(document)
+        self.assertEqual(semantic.money.current_bill_amount, 2414.98)
+        self.assertEqual(semantic.money.payable_amount, 2537.0)
+        self.assertEqual(semantic.money.arrears, -0.49)
+        self.assertEqual(semantic.bill.due_date, "15-Oct-2026")
+        self.assertEqual(semantic.security_deposit.amount, 500.0)
+        self.assertNotEqual(semantic.money.current_bill_amount, semantic.money.payable_amount)
+        evidence = {item.field:item for item in semantic.evidence}
+        self.assertEqual((evidence["money.current_bill_amount"].source_id, evidence["money.current_bill_amount"].source_page_number), ("source_001", 1))
+        self.assertEqual((evidence["security_deposit.amount"].source_id, evidence["security_deposit.amount"].source_page_number), ("source_002", 1))
+        self.assertEqual((evidence["provider.name"].source_id, evidence["provider.name"].source_page_number), ("source_002", 1))
+
+    def test_unverified_gujarati_label_remains_generic_for_review(self):
         raw = {"pages":[{"page_number":1,"source_id":"source_002","source_page_number":1,"result":{"width":600,"height":800,"blocks":[{"label":"Text","type":"Text","conf":0.82,"bbox_xyxy":[10,10,200,50],"text":"Electricity Bill\nગ્રાહકનું નામ: અજય"}]}}]}
         document = GenericDocumentBuilder().build("localized", "localized.png", raw)
         semantic = ElectricityBillAdapter().adapt(document)
-        self.assertEqual(semantic.customer.name_local, "અજય")
-        evidence = next(item for item in semantic.evidence if item.field == "customer.name_local")
-        self.assertEqual(evidence.source_label, "ગ્રાહકનું નામ")
-        self.assertEqual(evidence.canonical_field, "customer.name")
-        self.assertEqual(evidence.source_id, "source_002")
-        self.assertEqual(evidence.confidence, 0.82)
+        self.assertIsNone(semantic.customer.name_local)
+        self.assertEqual(document.fields[0].label, "ગ્રાહકનું નામ")
+        self.assertEqual(document.fields[0].value, "અજય")
+        self.assertIsNone(canonical_local_field(document.fields[0].label))
 
     def test_missing_ocr_confidence_remains_unreported(self):
         raw = {"pages":[{"page_number":1,"result":{"blocks":[{"label":"Label","type":"Text","text":"value"}]}}]}

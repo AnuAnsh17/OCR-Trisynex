@@ -104,7 +104,7 @@ def extract_digital_pdf_page(pdf_path: Path, page_index: int, image_name: str) -
                 "label": "Table",
                 "type": "Table",
                 "bbox_xyxy": bbox,
-                "conf": 1.0,
+                "conf": None,
                 "text": html
             })
             order += 1
@@ -141,7 +141,7 @@ def extract_digital_pdf_page(pdf_path: Path, page_index: int, image_name: str) -
             "label": label,
             "type": b_type,
             "bbox_xyxy": [round(x0, 2), round(y0, 2), round(x1, 2), round(y1, 2)],
-            "conf": 1.0,
+            "conf": None,
             "text": cleaned
         })
         order += 1

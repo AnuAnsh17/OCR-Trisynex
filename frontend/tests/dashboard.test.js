@@ -1,17 +1,20 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const utils = require('../bill-utils.js');
-const dashboard = require('../app.js');
 const fs = require('node:fs');
 const path = require('node:path');
+const { JSDOM } = require('jsdom');
+const utils = require('../bill-utils.js');
+global.BillUtils = utils;
+const dashboard = require('../app.js');
+const apiFixture = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures/electricity-bill-api.json'), 'utf8'));
 
-test('evidence uses exact canonical paths when leaf names repeat', () => {
+test('evidence matching uses exact canonical paths when leaf names repeat', () => {
   const evidence = [{field:'provider.name',value:'Utility'}, {field:'customer.name',value:'Customer'}];
   assert.deepEqual(dashboard.getEvidence(evidence,'customer.name'), [evidence[1]]);
   assert.deepEqual(dashboard.getEvidence(evidence,'account.name'), []);
 });
 
-test('nested fields preserve full paths and bind their own evidence', () => {
+test('nested fields preserve full paths and bind only their exact evidence', () => {
   const evidence = [{field:'provider_specific_fields.office.name',value:'Area Office'}];
   const fields = dashboard.flattenSemanticFields({office:{name:'Area Office'},ids:['A','B']},'provider_specific_fields',evidence);
   assert.deepEqual(fields.map(f=>f.path), ['provider_specific_fields.office.name','provider_specific_fields.ids.0','provider_specific_fields.ids.1']);
@@ -23,62 +26,171 @@ test('missing semantic fields produce no invented values', () => {
   assert.deepEqual(dashboard.flattenSemanticFields({provider:{name:null},meter:{}},'semantic'), []);
 });
 
-test('payable selection never substitutes current bill amount', () => {
+test('payable selection never substitutes current bill amount and retains zero', () => {
   assert.deepEqual(dashboard.payable({payable_amount:null,payable_by_due_date:900,current_bill_amount:800}), {field:'money.payable_by_due_date',value:900});
   assert.equal(dashboard.payable({payable_amount:null,payable_by_due_date:null,current_bill_amount:800}), null);
+  assert.deepEqual(dashboard.payable({payable_amount:0,payable_by_due_date:900,current_bill_amount:800}), {field:'money.payable_amount',value:0});
+  assert.deepEqual(dashboard.payable({payable_amount:-0.49,payable_by_due_date:900}), {field:'money.payable_amount',value:-0.49});
   assert.deepEqual(dashboard.payable({payable_amount:700,payable_by_due_date:900}), {field:'money.payable_amount',value:700});
 });
 
-test('currency retains zero and negative amounts with Indian grouping', () => {
+test('financial display keeps current bill, payable, arrears and security deposit independent', async () => {
+  const dom = createDashboard();
+  try {
+    await dom.upload(apiFixture);
+    const document = dom.window.document;
+    assert.match(document.getElementById('payable-amount').textContent, /0\.00/);
+    assert.match(document.getElementById('semantic-sections').textContent, /2,414\.98/);
+    assert.match(document.getElementById('semantic-sections').textContent, /-0\.49/);
+    assert.match(document.getElementById('semantic-sections').textContent, /500\.00/);
+    assert.match(document.getElementById('semantic-sections').textContent, /2,415\.00/);
+    assert.ok(document.getElementById('payable-amount').textContent.includes('0.00'));
+    const field = document.querySelector('[data-field-path="money.current_bill_amount"]');
+    assert.match(field.textContent, /2,414\.98/);
+    assert.match(field.textContent, /93%/);
+  } finally { dom.window.close(); }
+});
+
+test('actual dashboard upload and render lifecycle accepts an API response without exceptions', async () => {
+  const dom = createDashboard();
+  try {
+    await dom.upload(apiFixture);
+    const document = dom.window.document;
+    assert.equal(document.getElementById('result-filename').textContent, 'electricity-bill.pdf');
+    assert.match(document.getElementById('semantic-sections').textContent, /Maharashtra State Electricity Distribution/);
+    assert.match(document.getElementById('semantic-sections').textContent, /अजय/);
+    assert.match(document.getElementById('additional-data-container').textContent, /ग्राहकाचे नाव/);
+    assert.match(document.getElementById('additional-data-container').textContent, /91%/);
+    assert.match(document.getElementById('semantic-sections').textContent, /पुणे/);
+    assert.match(document.getElementById('semantic-sections').textContent, /DIV-2/);
+    assert.match(document.getElementById('semantic-sections').textContent, /true/);
+    assert.equal(document.querySelectorAll('#semantic-sections .semantic-panel').length, 8);
+  } finally { dom.window.close(); }
+});
+
+test('rendered evidence click preserves exact source id, source page and confidence', async () => {
+  const dom = createDashboard();
+  try {
+    await dom.upload(apiFixture);
+    dom.window.document.querySelector('[data-field-path="customer.name"]').click();
+    const content = dom.window.document.getElementById('evidence-content').textContent;
+    assert.match(content, /source_001/);
+    assert.match(content, /Page 2/);
+    assert.match(content, /99%/);
+    const preview = new URL(dom.window.document.getElementById('document-preview').src);
+    assert.equal(preview.searchParams.get('source_id'), 'source_001');
+    assert.equal(preview.searchParams.get('page'), '2');
+  } finally { dom.window.close(); }
+});
+
+test('grouped image pages with duplicate page numbers retain source identity', async () => {
+  const payload = structuredClone(apiFixture);
+  payload.document.document.filename = 'grouped-images';
+  payload.document.document.page_count = 2;
+  payload.document.pages = [
+    {page_number:1,page_order:1,source_id:'source_001',source_filename:'first.jpg',width:1000,height:1500},
+    {page_number:1,page_order:2,source_id:'source_002',source_filename:'second.png',width:1200,height:1600}
+  ];
+  payload.raw_ocr.sources = [
+    {source_id:'source_001',filename:'first.jpg',type:'image'},
+    {source_id:'source_002',filename:'second.png',type:'image'}
+  ];
+  payload.raw_ocr.pages = payload.document.pages.map(page=>({...page,source_page_number:1,result:{width:page.width,height:page.height,blocks:[]}}));
+  payload.semantic.customer.name = 'Second image customer';
+  payload.semantic.evidence = [{field:'customer.name',value:'Second image customer',page:1,source_page_number:1,source_id:'source_002',source_label:'Name',source_text:'Name: Second image customer',confidence:0.9,bbox:[50,60,150,100]}];
+  const dom = createDashboard();
+  try {
+    await dom.upload(payload);
+    dom.window.document.querySelector('[data-field-path="customer.name"]').click();
+    const preview = new URL(dom.window.document.getElementById('document-preview').src);
+    assert.equal(preview.searchParams.get('source_id'), 'source_002');
+    assert.equal(preview.searchParams.get('page'), '1');
+    assert.match(dom.window.document.getElementById('evidence-content').textContent, /source_002/);
+  } finally { dom.window.close(); }
+});
+
+test('PDF, scanned PDF and JPG/PNG evidence use page-specific rendered previews and mapped boxes', async () => {
+  for (const [filename, engine] of [['digital.pdf','DigitalVectorFast'],['scanned.pdf','IndicOCR'],['scan.jpg','IndicOCR'],['scan.png','IndicOCR']]) {
+    const payload = structuredClone(apiFixture);
+    payload.document.document.filename = filename;
+    payload.raw_ocr.ocr_engine = engine;
+    payload.document.pages[1].page_number = 2;
+    payload.raw_ocr.pages[1].page_number = 2;
+    payload.raw_ocr.pages[1].source_page_number = 2;
+    payload.semantic.evidence = [{field:'customer.name',value:'Ajay',page:2,source_page_number:2,source_id:'source_001',source_label:'Name',confidence:0.9,bbox:[100,200,300,400]}];
+    const dom = createDashboard();
+    try {
+      await dom.upload(payload);
+      dom.window.document.querySelector('[data-field-path="customer.name"]').click();
+      const preview = new URL(dom.window.document.getElementById('document-preview').src);
+      assert.equal(preview.searchParams.get('source_id'), 'source_001', filename);
+      assert.equal(preview.searchParams.get('page'), '2', filename);
+      const frame = dom.window.document.getElementById('viewer-frame');
+      const image = dom.window.document.getElementById('document-preview');
+      Object.defineProperties(image, { complete:{value:true, configurable:true}, naturalWidth:{value:600, configurable:true}, naturalHeight:{value:800, configurable:true} });
+      frame.getBoundingClientRect = () => ({left:80,top:30,width:500,height:500});
+      image.getBoundingClientRect = () => {
+        const scale = Number(image.style.transform.match(/[0-9.]+/)[0]);
+        const width = 300*scale, height = 400*scale;
+        return {left:100+(300-width)/2,top:50+(400-height)/2,width,height};
+      };
+      dom.window.document.getElementById('viewer-next').click();
+      dom.window.document.querySelector('[data-field-path="customer.name"]').click();
+      const highlight = dom.window.document.getElementById('bbox-highlight');
+      assert.equal(highlight.classList.contains('hidden'), false, filename);
+      assert.equal(highlight.style.left, '70px', filename);
+      assert.equal(highlight.style.top, '120px', filename);
+      assert.equal(highlight.style.width, '100px', filename);
+      assert.equal(highlight.style.height, '100px', filename);
+      dom.window.document.getElementById('viewer-zoom-in').click();
+      assert.equal(image.style.transform, 'scale(1.15)', filename);
+      assert.equal(highlight.style.width, '115px', filename);
+      assert.deepEqual(utils.mapBBox([100,200,300,400],600,800,{left:0,top:0,width:600,height:800},{left:0,top:0,width:600,height:800}), {left:100,top:200,width:200,height:200}, filename);
+    } finally { dom.window.close(); }
+  }
+});
+
+test('currency, date, phone, units and Unicode formatting preserve source values', () => {
   assert.match(utils.formatCurrency(0), /0\.00/);
   assert.match(utils.formatCurrency(-136000), /1,36,000\.00/);
   assert.match(utils.formatCurrency(-136000), /-/);
-});
-
-test('bbox transforms OCR coordinates into displayed fitted content coordinates', () => {
-  const mapped=utils.mapBBox([100,200,300,500],1000,2000,{left:120,top:80,width:400,height:800},{left:100,top:50,width:600,height:900});
-  assert.deepEqual(mapped,{left:60,top:110,width:80,height:120});
-});
-
-test('multiple source page identities remain distinct', () => {
-  const pages=[{page_number:1,page_order:1,source_id:'source_001'},{page_number:1,page_order:2,source_id:'source_002'}];
-  assert.equal(pages.find(p=>p.page_number===1&&p.source_id==='source_002').page_order,2);
-});
-
-test('PDF and image coordinate spaces can be mapped to display bounds', () => {
-  const pdf=utils.mapBBox([10,20,30,60],100,200,{left:5,top:8,width:200,height:400},{left:0,top:0,width:300,height:500});
-  const image=utils.mapBBox([50,50,150,150],200,200,{left:25,top:40,width:100,height:100},{left:0,top:0,width:300,height:300});
-  assert.deepEqual(pdf,{left:25,top:48,width:40,height:80});
-  assert.deepEqual(image,{left:50,top:65,width:50,height:50});
-});
-
-test('Unicode Indic labels and values survive normalization untouched', () => {
-  const value='ग्राहकाचे नाव — અમદાવાદ વિદ્યુત';
-  assert.equal(utils.formatField('customer.name_local',value),value);
-  assert.equal(utils.flattenFields({label:value},'generic')[0].value,value);
-});
-
-test('date, phone and units use display formatting without mutating inputs', () => {
   assert.match(utils.formatField('bill.bill_date','01-Oct-2026'), /01 Oct 2026/);
   assert.match(utils.formatField('customer.mobile','9876543210'), /98765 43210/);
   assert.equal(utils.formatField('meter.units_consumed',0),'0 units');
   assert.equal(utils.formatField('meter.previous_reading',0),0);
+  const unicode = 'ग्राहकाचे नाव — અજય';
+  assert.equal(utils.formatField('customer.name_local',unicode),unicode);
+  assert.equal(utils.flattenFields({label:unicode},'generic')[0].value,unicode);
 });
 
-test('saved electricity semantic fixtures flatten without losing evidence or Unicode', () => {
-  const root=path.resolve(__dirname,'../../data/documents');
-  const dirs=fs.readdirSync(root,{withFileTypes:true}).filter(entry=>entry.isDirectory());
-  const fixtures=[];
-  for(const dir of dirs){
-    const filename=path.join(root,dir.name,'semantic/electricity_bill.json');
-    if(!fs.existsSync(filename))continue;
-    const semantic=JSON.parse(fs.readFileSync(filename,'utf8'));
-    if(semantic.domain!=='electricity_bill')continue;
-    const fields=dashboard.flattenSemanticFields({provider:semantic.provider,customer:semantic.customer,money:semantic.money,provider_specific_fields:semantic.provider_specific_fields},'fixture',semantic.evidence||[]);
-    assert.ok(fields.length>0,`${dir.name} should have renderable semantic data`);
-    assert.ok(fields.every(field=>field.path.startsWith('fixture.')));
-    fixtures.push(dir.name);
+function createDashboard() {
+  const html = fs.readFileSync(path.join(__dirname, '../../frontend/index.html'), 'utf8');
+  const dom = new JSDOM(html, { url:'http://localhost/', pretendToBeVisual:true });
+  const oldRaf = global.requestAnimationFrame;
+  const oldFetch = global.fetch;
+  const oldFormData = global.FormData;
+  const oldDataTransfer = global.DataTransfer;
+  global.requestAnimationFrame = callback => callback();
+  global.FormData = dom.window.FormData;
+  global.DataTransfer = class {
+    constructor() { this.files = []; this.items = { add: file => this.files.push(file) }; }
+  };
+  global.fetch = null;
+  dom.window.HTMLElement.prototype.scrollIntoView = () => {};
+  const input = dom.window.document.getElementById('pdf-input');
+  Object.defineProperty(input, 'files', { configurable:true, writable:true, value:[] });
+  dashboard.init(dom.window.document, dom.window);
+  async function upload(payload) {
+    global.fetch = async () => ({ ok:true, status:200, json:async()=>payload });
+    const file = new dom.window.File(['test upload'], 'electricity-bill.pdf', {type:'application/pdf'});
+    const drop = new dom.window.Event('drop', {bubbles:true,cancelable:true});
+    Object.defineProperty(drop, 'dataTransfer', {value:{files:[file]}});
+    dom.window.document.getElementById('drop-zone').dispatchEvent(drop);
+    dom.window.document.getElementById('upload-form').dispatchEvent(new dom.window.Event('submit', {bubbles:true,cancelable:true}));
+    for (let attempt=0; attempt<20 && dom.window.document.getElementById('results-container').classList.contains('hidden'); attempt++) await new Promise(resolve=>setTimeout(resolve,0));
+    assert.equal(dom.window.document.getElementById('results-container').classList.contains('hidden'), false, 'upload lifecycle should render the returned API response');
   }
-  assert.ok(fixtures.length>0,'at least one saved electricity fixture should be exercised');
-  console.log(`Exercised ${fixtures.length} saved electricity semantic fixtures: ${fixtures.join(', ')}`);
-});
+  const close = dom.window.close.bind(dom.window);
+  dom.window.close = () => { global.requestAnimationFrame = oldRaf; global.fetch = oldFetch; global.FormData = oldFormData; global.DataTransfer = oldDataTransfer; close(); };
+  return { window:dom.window, upload };
+}

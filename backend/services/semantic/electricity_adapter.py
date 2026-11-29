@@ -20,9 +20,21 @@ LOCAL_FIELD_LABELS = {
     "bill.bill_date": ["\u092c\u093f\u0932 \u0924\u093f\u0925\u093f", "\u092c\u093f\u0932 \u0926\u093f\u0928\u093e\u0902\u0915", "\u092c\u093f\u0932\u093e\u091a\u0940 \u0924\u093e\u0930\u0940\u0916", "\u0aac\u0abf\u0ab2 \u0aa4\u0abe\u0ab0\u0ac0\u0a96", "\u09ac\u09bf\u09b2\u09f0 \u09a4\u09be\u09f0\u09bf\u0996"],
     "bill.due_date": ["\u0926\u0947\u092f \u0924\u093f\u0925\u093f", "\u0926\u0947\u092f \u0926\u093f\u0928\u093e\u0902\u0915", "\u0905\u0902\u0924\u093f\u092e \u0924\u093e\u0930\u0940\u0916", "\u0a9a\u0ac1\u0a95\u0ab5\u0aa3\u0ac0\u0aa8\u0ac0 \u0a9b\u0ac7\u0ab2\u0acd\u0ab2\u0ac0 \u0aa4\u0abe\u0ab0\u0ac0\u0a96", "\u09b6\u09c7\u09b7 \u09a4\u09be\u09f0\u09bf\u0996"],
     "money.previous_dues": ["\u092a\u0942\u0930\u094d\u0935 \u092c\u0915\u093e\u092f\u093e", "\u092e\u093e\u0917\u0940\u0932 \u0925\u0915\u092c\u093e\u0915\u0940", "\u0aaa\u0abe\u0a9b\u0ab2\u0ac0 \u0aac\u0abe\u0a95\u0ac0", "\u09aa\u09c2\u09f0\u09cd\u09ac\u09f0 \u09ac\u0995\u09c7\u09af\u09bc\u09be"],
-    "money.payable_amount": ["\u0926\u0947\u092f \u0930\u0915\u092e", "\u090f\u0915\u0942\u0923 \u0926\u0947\u092f", "\u0915\u0941\u0932 \u0926\u0947\u092f \u0930\u093e\u0936\u093f", "\u090f\u0915\u0942\u0923 \u0926\u0947\u092f \u0930\u0915\u094d\u0915\u092e", "\u0a95\u0ac1\u0ab2 \u0a9a\u0ac1\u0a95\u0ab5\u0ab5\u0abe\u0aaa\u0abe\u0aa4\u0acd\u0ab0 \u0ab0\u0a95\u0aae", "\u09ae\u09c1\u09a0 \u09a6\u09bf\u09ac\u09b2\u0997\u09c0\u09af\09bc\u09be \u09a7\u09a8"],
+    "money.payable_amount": ["\u0926\u0947\u092f \u0930\u0915\u092e", "\u090f\u0915\u0942\u0923 \u0926\u0947\u092f", "\u0915\u0941\u0932 \u0926\u0947\u092f \u0930\u093e\u0936\u093f", "\u090f\u0915\u0942\u0923 \u0926\u0947\u092f \u0930\u0915\u094d\u0915\u092e", "\u0a95\u0ac1\u0ab2 \u0a9a\u0ac1\u0a95\u0ab5\u0ab5\u0abe\u0aaa\u0abe\u0aa4\u0acd\u0ab0 \u0ab0\u0a95\u0aae", "\u09ae\u09c1\u09a0 \u09a6\u09bf\u09ac\u09b2\u0997\u09c0\u09af\u09bc\u09be \u09a7\u09a8"],
+    "money.current_bill_amount": ["\u0935\u0930\u094d\u0924\u092e\u093e\u0928 \u092c\u093f\u0932 \u0930\u093e\u0936\u093f /Current Bill Amount"],
+    "money.arrears": ["\u092c\u0915\u093e\u092f\u093e \u0927\u0928\u0930\u093e\u0936\u093f / Arrear Amount"],
+    "security_deposit.amount": ["\u0938\u0941\u0930\u0915\u094d\u0937\u093e \u0920\u0947\u0935 \u091c\u092e\u093e (\u0930\u0941)"],
     "meter.units_consumed": ["\u0916\u092a\u0924 \u0907\u0915\u093e\u0908", "\u0935\u093e\u092a\u0930\u0932\u0947\u0932\u0947 \u092f\u0941\u0928\u093f\u091f", "\u0ab5\u0aaa\u0ab0\u0abe\u0ab6 \u0aaf\u0ac1\u0aa8\u0abf\u0a9f", "\u09ac\u09cd\u09af\u09f1\u09b9\u09c3\u09a4 \u098f\u0995\u0995"]
 }
+
+# Gujarati and Assamese labels from historical hand-written aliases are not
+# enabled until those exact labels are seen and checked in extracted bills.
+for _field_labels in LOCAL_FIELD_LABELS.values():
+    _field_labels[:] = [label for label in _field_labels if not re.search(r"[\u0A80-\u0AFF\u0980-\u09FF]", label)]
+
+# Exact bilingual labels found in the saved IndicOCR electricity-bill extracts.
+LOCAL_FIELD_LABELS["bill.due_date"].append("\u0926\u0947\u092f \u0924\u093f\u0925\u093f / Due Date")
+LOCAL_FIELD_LABELS["money.payable_amount"].append("\u0915\u0941\u0932 \u0926\u0947\u092f \u0930\u093e\u0936\u093f / Payable Amount")
 
 
 def canonical_local_field(label: str) -> Optional[str]:
@@ -52,19 +64,20 @@ class ElectricityBillAdapter:
         evidence_list: List[EvidenceItem] = []
 
         # Helper for evidence tracking
-        def add_evidence(target_field: str, val: Any, field_obj: Optional[GenericField] = None, table_name: Optional[str] = None, page: Optional[int] = None, source_text: Optional[str] = None, confidence: Optional[float] = None, bbox: Optional[List[float]] = None, source_label: Optional[str] = None, canonical_field: Optional[str] = None):
+        def add_evidence(target_field: str, val: Any, field_obj: Optional[GenericField] = None, table_name: Optional[str] = None, page: Optional[int] = None, source_text: Optional[str] = None, confidence: Optional[float] = None, bbox: Optional[List[float]] = None, source_label: Optional[str] = None, canonical_field: Optional[str] = None, source_id: Optional[str] = None, source_page_number: Optional[int] = None):
             if val is None or val == "":
                 return
             source_table = next((table for table in doc.tables if table.table_id == table_name), None)
             ev = EvidenceItem(
                 field=target_field,
                 value=val,
-                page=(field_obj.source.source_page_number or field_obj.page) if field_obj else ((source_table.source_page_number if source_table else None) or page or 1),
+                page=(field_obj.source.page or field_obj.page) if field_obj else ((source_table.page if source_table else None) or page or 1),
+                source_page_number=(field_obj.source.source_page_number or field_obj.page) if field_obj else ((source_table.source_page_number if source_table else None) or source_page_number or page or 1),
                 source_table=table_name,
                 source_text=field_obj.source.text if field_obj else (source_text or str(val)),
                 confidence=field_obj.confidence if field_obj else confidence,
                 bbox=field_obj.source.bbox if field_obj else bbox,
-                source_id=(field_obj.source.source_id if field_obj and field_obj.source.source_id else (source_table.source_id if source_table else None) or next((page.source_id for page in doc.pages if field_obj and page.page_number == field_obj.page), None)),
+                source_id=(field_obj.source.source_id if field_obj and field_obj.source.source_id else (source_table.source_id if source_table else None) or source_id or next((item.source_id for item in doc.pages if item.page_order == (field_obj.source.page or field_obj.page if field_obj else (source_table.page if source_table else page))), None)),
                 source_label=field_obj.label if field_obj else source_label,
                 canonical_field=canonical_local_field(field_obj.label) if field_obj else canonical_field or target_field,
                 original_value=field_obj.value if field_obj else val,
@@ -73,13 +86,17 @@ class ElectricityBillAdapter:
             evidence_list.append(ev)
 
         # Provider name remains OCR-derived; provider-specific defaults belong nowhere in the generic layer.
-        provider_candidates = [str(block.get("text", "")).strip() for page in doc.pages for block in page.blocks if block.get("text")]
-        for candidate in provider_candidates:
-            first_line = candidate.splitlines()[0].strip()
-            if "electricity" in first_line.lower() or "vidyut" in first_line.lower():
-                semantic.provider.name = first_line
-                add_evidence("provider.name", first_line)
-                break
+        provider_found = False
+        for source_page in doc.pages:
+            for block in source_page.blocks:
+                candidate = str(block.get("text", "")).strip()
+                first_line = candidate.splitlines()[0].strip() if candidate else ""
+                if first_line and ("electricity" in first_line.lower() or "vidyut" in first_line.lower()):
+                    semantic.provider.name = first_line
+                    add_evidence("provider.name", first_line, page=source_page.page_order or source_page.page_number, source_text=candidate, confidence=block.get("conf"), bbox=block.get("bbox_xyxy"), source_id=source_page.source_id, source_page_number=source_page.page_number)
+                    provider_found = True
+                    break
+            if provider_found: break
 
         # 2. Extract Fields from generic fields
         for f_obj in doc.fields:
@@ -87,6 +104,18 @@ class ElectricityBillAdapter:
             val = str(f_obj.normalized_value if f_obj.normalized_value is not None else f_obj.value).strip().lstrip(": ")
 
             canonical = canonical_local_field(f_obj.label)
+            if canonical == "money.current_bill_amount" and semantic.money.current_bill_amount is None:
+                amount = clean_num(val)
+                if amount is not None: semantic.money.current_bill_amount = amount; add_evidence(canonical, amount, f_obj)
+                continue
+            if canonical == "money.arrears":
+                amount = clean_num(val)
+                if amount is not None: semantic.money.arrears = amount; semantic.money.previous_dues = amount; add_evidence(canonical, amount, f_obj)
+                continue
+            if canonical == "security_deposit.amount":
+                amount = clean_num(val)
+                if amount is not None: semantic.security_deposit.amount = amount; semantic.money.security_deposit = amount; add_evidence(canonical, amount, f_obj)
+                continue
             if canonical == "account.account_number" and not semantic.account.account_number:
                 semantic.account.account_number = val; semantic.account.consumer_number = val; add_evidence(canonical, val, f_obj); continue
             if canonical == "account.bill_number" and not semantic.account.bill_number:

@@ -6,6 +6,7 @@ class EvidenceItem(BaseModel):
     field: str
     value: Any
     page: int
+    source_page_number: Optional[int] = None
     source_table: Optional[str] = None
     source_text: str
     confidence: Optional[float] = None

@@ -1,0 +1,11 @@
+{
+  "name": "ocr-trisynex-frontend-tests",
+  "private": true,
+  "scripts": {
+    "test:frontend": "node --test frontend/tests/dashboard.test.js"
+  },
+  "type": "commonjs",
+  "devDependencies": {
+    "jsdom": "^29.1.1"
+  }
+}

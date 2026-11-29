@@ -1,0 +1,53 @@
+{
+  "document_id": "integration-bill",
+  "status": "completed",
+  "document": {
+    "document": { "id": "integration-bill", "filename": "electricity-bill.pdf", "document_type": "electricity_bill", "document_type_confidence": 0.98, "page_count": 2 },
+    "pages": [
+      { "page_number": 1, "page_order": 1, "source_id": "source_001", "source_filename": "electricity-bill.pdf", "width": 600, "height": 800 },
+      { "page_number": 2, "page_order": 2, "source_id": "source_001", "source_filename": "electricity-bill.pdf", "width": 600, "height": 800 }
+    ],
+    "tables": [],
+    "fields": [],
+    "additional_fields": [{ "field_id": "extra-1", "label": "ग्राहकाचे नाव", "value": "अजय", "page": 2, "confidence": 0.91, "source_id": "source_001", "source_page_number": 2 }],
+    "additional_tables": [],
+    "additional_sections": [],
+    "additional_elements": []
+  },
+  "raw_ocr": {
+    "status": "completed",
+    "ocr_engine": "DigitalVectorFast",
+    "sources": [{ "source_id": "source_001", "filename": "electricity-bill.pdf", "type": "pdf" }],
+    "pages": [
+      { "page_number": 1, "page_order": 1, "source_id": "source_001", "source_page_number": 1, "ocr_engine": "DigitalVectorFast", "result": { "width": 600, "height": 800, "blocks": [] } },
+      { "page_number": 2, "page_order": 2, "source_id": "source_001", "source_page_number": 2, "ocr_engine": "DigitalVectorFast", "result": { "width": 600, "height": 800, "blocks": [] } }
+    ]
+  },
+  "semantic": {
+    "domain": "electricity_bill",
+    "provider": { "name": "Maharashtra State Electricity Distribution Co. Ltd." },
+    "customer": { "name": "Ajay", "name_local": "अजय" },
+    "account": { "account_number": "1234567890" },
+    "bill": { "bill_date": "01-Oct-2026", "due_date": "15-Oct-2026" },
+    "meter": { "units_consumed": 0 },
+    "money": {
+      "current_bill_amount": 2414.98,
+      "payable_amount": 0,
+      "payable_by_due_date": 2415.0,
+      "arrears": -0.49,
+      "security_deposit": 500.0
+    },
+    "security_deposit": { "amount": 500.0 },
+    "provider_specific_fields": { "division": { "local": "पुणे", "identifiers": ["DIV-1", "DIV-2"] }, "unmodeled": { "nested": { "flag": true } } },
+    "charges": [],
+    "evidence": [
+      { "field": "money.current_bill_amount", "value": 2414.98, "original_value": "2414.98", "page": 1, "source_page_number": 1, "source_id": "source_001", "source_label": "वर्तमान बिल राशि /Current Bill Amount", "source_text": "Current Bill Amount 2414.98", "confidence": 0.93, "bbox": [100, 200, 300, 230], "needs_review": false },
+      { "field": "money.payable_amount", "value": 0, "original_value": "0", "page": 1, "source_page_number": 1, "source_id": "source_001", "source_label": "Payable Amount", "source_text": "Payable Amount 0", "confidence": 0.88, "bbox": [100, 240, 300, 270], "needs_review": false },
+      { "field": "money.payable_by_due_date", "value": 2415.0, "original_value": "2415.00", "page": 2, "source_page_number": 2, "source_id": "source_001", "source_label": "Amount payable by due date", "source_text": "Pay by 15 October: 2415.00", "confidence": 0.82, "bbox": [100, 100, 300, 130], "needs_review": false },
+      { "field": "money.arrears", "value": -0.49, "original_value": "-0.49", "page": 1, "source_page_number": 1, "source_id": "source_001", "source_label": "Arrear Amount", "source_text": "Arrear Amount -0.49", "confidence": null, "bbox": [100, 280, 300, 300], "needs_review": true },
+      { "field": "provider.name", "value": "Maharashtra State Electricity Distribution Co. Ltd.", "original_value": "MSEDCL", "page": 1, "source_page_number": 1, "source_id": "source_001", "source_label": "Utility", "source_text": "Maharashtra State Electricity Distribution Co. Ltd.", "confidence": null, "bbox": [20, 20, 400, 60] },
+      { "field": "customer.name", "value": "Ajay", "original_value": "Ajay", "page": 2, "source_page_number": 2, "source_id": "source_001", "source_label": "Name", "source_text": "Name: Ajay", "confidence": 0.99, "bbox": [100, 320, 300, 350] }
+    ]
+  },
+  "validation": { "status": "warning", "checks": [] }
+}
