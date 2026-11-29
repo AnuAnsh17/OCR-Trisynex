@@ -16,7 +16,7 @@
             </a>
             <div class="topbar-tools">
                 <div class="local-status"><span class="status-dot"></span><span data-i18n="brand.local">Local Processing</span><span class="status-note" data-i18n="brand.privacy">Your documents stay on this device</span></div>
-                <label class="language-control"><span class="sr-only" data-i18n="language.label">Language</span><select id="language-selector" aria-label="Language" data-i18n-attr="aria-label:language.label"></select></label>
+                <div class="language-control"><label class="sr-only" for="language-search" data-i18n="language.label">Language</label><input id="language-search" type="search" list="language-options" autocomplete="off" placeholder="Search languages" aria-label="Search languages" aria-controls="language-selector" data-i18n-attr="placeholder:language.search;aria-label:language.search"><datalist id="language-options"></datalist><select id="language-selector" aria-label="Language" data-i18n-attr="aria-label:language.label"></select><span id="language-status" class="language-status" aria-live="polite"></span></div>
             </div>
         </header>
 
@@ -117,7 +117,7 @@
             <footer class="app-footer"><span>Smart Utility</span><span data-i18n="brand.footer">Local document processing</span></footer>
         </main>
     </div>
-    <div id="evidence-popover" class="evidence-popover hidden" role="dialog" aria-modal="true" aria-labelledby="evidence-title"><button type="button" id="close-evidence" class="quiet-button evidence-close" data-i18n="common.close">Close</button><div class="section-kicker" data-i18n="evidence.kicker">FIELD PROVENANCE</div><h2 id="evidence-title" data-i18n="evidence.heading">Source evidence</h2><div class="evidence-presentation-controls"><button type="button" id="show-evidence-original" class="quiet-button" data-i18n="common.showOriginal">Show original</button><button type="button" id="show-evidence-translation" class="quiet-button" data-i18n="common.showTranslation">Show translation</button></div><div id="evidence-translation-status" class="subtle-label" aria-live="polite"></div><div id="evidence-content"></div></div>
+    <div id="evidence-popover" class="evidence-popover hidden" role="dialog" aria-modal="true" aria-labelledby="evidence-title"><button type="button" id="close-evidence" class="quiet-button evidence-close" data-i18n="common.close">Close</button><div class="section-kicker" data-i18n="evidence.kicker">FIELD PROVENANCE</div><h2 id="evidence-title" data-i18n="evidence.heading">Source evidence</h2><label class="evidence-source-control"><span data-i18n="evidence.sourceLanguage">Text language</span><select id="evidence-source-language" aria-label="Text language" data-i18n-attr="aria-label:evidence.sourceLanguage"></select></label><div class="evidence-presentation-controls"><button type="button" id="show-evidence-original" class="quiet-button" data-i18n="common.showOriginal">Show original</button><button type="button" id="show-evidence-translation" class="quiet-button" data-i18n="common.showTranslation">Show translation</button></div><div id="evidence-translation-status" class="subtle-label" aria-live="polite"></div><div id="evidence-content"></div></div>
     <div id="popover-backdrop" class="popover-backdrop hidden"></div>
     <script src="/static/i18n/languages.js"></script>
     <script src="/static/i18n/catalogs.js"></script>

@@ -1,0 +1,4 @@
+# Optional runtime dependency for local IndicTrans2 translation.
+# Install only after reviewing the upstream project, checkpoint compatibility,
+# access terms and license. The model checkpoint itself is not included.
+IndicTransToolkit @ git+https://github.com/VarunGumma/IndicTransToolkit.git

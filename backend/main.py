@@ -22,6 +22,9 @@ from backend.services.ocr_service import prepare_sources, process_page_images, g
 from backend.services.generic_builder import GenericDocumentBuilder
 from backend.services.semantic.electricity_adapter import ElectricityBillAdapter
 from backend.services.validator import UrjaValidator
+from backend.models.translation import TranslationRequest
+from backend.translation.provider import IndicTrans2Provider
+from backend.translation.service import TranslationService
 
 logger = logging.getLogger("smart_utility.main")
 logging.basicConfig(level=logging.INFO)
@@ -43,6 +46,7 @@ app.add_middleware(
 generic_builder = GenericDocumentBuilder()
 electricity_adapter = ElectricityBillAdapter()
 validator = UrjaValidator()
+translation_service = TranslationService(IndicTrans2Provider())
 
 
 @app.get("/api/health")
@@ -54,8 +58,28 @@ def health_check():
         "status": "ready",
         "acceleration": "cuda" if cuda_available else "cpu",
         "device_name": device_name,
-        "engine": "IndicOCR + DigitalVector"
+        "engine": "IndicOCR + DigitalVector",
+        "translation": translation_service.status(),
     }
+
+
+@app.get("/api/translation/status")
+def translation_status():
+    """Report local translation setup without loading a model."""
+    return translation_service.status()
+
+
+@app.post("/api/translate")
+def translate_texts(request: TranslationRequest):
+    """Translate a bounded batch using only a locally configured checkpoint."""
+    return translation_service.translate(request.texts, request.source_language, request.target_language, request.protected_values)
+
+
+@app.post("/api/translation/unload")
+def unload_translation_model():
+    """Release the optional local translation model and its process-local cache."""
+    translation_service.unload()
+    return translation_service.status()
 
 
 @app.post("/api/ingest")

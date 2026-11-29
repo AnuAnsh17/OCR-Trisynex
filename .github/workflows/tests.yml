@@ -1,0 +1,38 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: npm ci
+      - run: npm run test:frontend
+      - name: Catalog audit
+        run: |
+          node <<'NODE'
+          const i18n = require('./frontend/i18n');
+          const reports = i18n.auditCatalogs();
+          const required = ['en', 'hi', 'mr', 'gu'];
+          console.log(JSON.stringify(reports.map(({locale, missingCatalogKeys, missingFieldLabelKeys, placeholderMismatches, untranslatedKeys, translationReviewStatus}) => ({locale, missing: missingCatalogKeys.length, fieldsMissing: missingFieldLabelKeys.length, placeholderMismatches: placeholderMismatches.length, untranslated: untranslatedKeys.length, translationReviewStatus})), null, 2));
+          const failed = required.some(locale => {
+            const report = reports.find(item => item.locale === locale);
+            return !report || !report.complete || report.translationReviewStatus !== (locale === 'en' ? 'source_catalog' : 'needs_native_review');
+          });
+          if (failed) process.exit(1);
+          NODE
+      - name: JavaScript syntax
+        run: node --check frontend/app.js && node --check frontend/i18n/index.js && node --check frontend/i18n/languages.js && node --check frontend/i18n/catalogs.js
+      - name: Python dependencies
+        run: python -m pip install -r requirements.txt
+      - run: python -m unittest discover tests

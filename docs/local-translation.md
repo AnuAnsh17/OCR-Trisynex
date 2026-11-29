@@ -1,43 +1,50 @@
-# Local translation provider setup
+# Localization and local document-text translation
 
-The interface uses checked-in catalogs when a catalog exists. The current catalog coverage is English plus partial Hindi, Marathi, and Gujarati. Those Indic catalogs each have 92 of 263 keys missing and use the English fallback for them. Other selectable languages currently use the English fallback; the selector marks that fallback and its language registry does not imply translated UI coverage.
+## Current support status
 
-The tracked API bill fixture contains one Hindi/English mixed OCR field label, while its other evidence labels are English. It does not contain extracted Marathi, Gujarati, or Assamese field labels. Therefore cross-language label mapping for those three languages has not been validated against actual extracted labels and remains a review item; the UI preserves the original label and flags unmapped Indic-script labels for review.
+The language picker contains 26 language/script identifiers. A picker entry is not a claim of translation completeness. The initial catalog key milestone now has 296 nonempty UI strings, including 101 canonical field labels, in English, Hindi, Marathi, and Gujarati. The Hindi, Marathi, and Gujarati entries added or retained here are marked `needs_native_review`; they have not received independent native-speaker review and must not be represented as language-quality approved. The other 22 language/script options continue to use English fallback. `SmartUtilityI18n.auditCatalogs()` reports missing UI keys, field labels, English-identical values, and placeholder mismatches per locale.
 
-OCR text translation is an optional, separate local provider. With no provider registered, the UI keeps showing the original OCR label and text. The provider API only accepts providers explicitly registered with `local: true`; there is no hosted translation endpoint or cloud fallback.
+All 101 field-label keys are populated in Hindi, Marathi, and Gujarati, but those translations require native-speaker review. The other 22 non-English options currently have no translated canonical field labels. Extracted local-language field-label mappings are not validated across real Marathi, Hindi, Gujarati, and Assamese bills. Unknown labels must retain their source wording and be reviewed.
 
-## IndicTrans2 option
+RTL direction metadata exists for Urdu, Kashmiri Arabic, and Sindhi Arabic. It is not a substitute for browser visual QA. Font availability for scripts such as Ol Chiki and Meitei Mayek depends on the user's operating system/browser; the application does not bundle fonts.
 
-IndicTrans2 is a candidate local model family, not currently bundled or configured by this application. The official project documents support for 22 scheduled Indian languages and multiple script variants. Its Hugging Face interface requires Python, PyTorch/Transformers and the project's tokenizer toolkit; checkpoints are large (the documented families include 200M/320M distilled models and 1B models). Review the current upstream requirements and model license before deployment:
+## Catalog workflow
 
-- [AI4Bharat IndicTrans2 repository and language codes](https://github.com/AI4Bharat/IndicTrans2)
-- [Official Hugging Face interface instructions](https://github.com/AI4Bharat/IndicTrans2/tree/main/huggingface_interface)
+Catalogs are currently maintained in `frontend/i18n/catalogs.js`; locale metadata is in `frontend/i18n/languages.js`. English is the base catalog. Add translations using the same key set and preserve every `{placeholder}` exactly. `npm run test:frontend` includes catalog and dashboard checks. In a development browser, run `SmartUtilityI18n.auditCatalogs()` in the console to inspect coverage. Missing translations use English fallback and must not be described as translated.
 
-The upstream repository's documented Fairseq setup is below (use a Linux/WSL environment for its `source` installation script). Create an isolated environment, install IndicTrans2, download a compatible checkpoint from the upstream model table, then initialize the model from that local checkpoint path:
+To add a canonical field label, add its `field.<canonical.path>` English key and corresponding values to each reviewed catalog. Keep the source OCR label in the data model. For uncertain provider-specific vocabulary, preserve the original and flag it for review instead of guessing.
 
-```sh
-git clone https://github.com/AI4Bharat/IndicTrans2
-cd IndicTrans2
-python3 -m venv .venv
-. .venv/bin/activate
-source install.sh
-python -c 'from inference.engine import Model; model = Model("/absolute/path/to/checkpoint", model_type="fairseq"); print(model.batch_translate(["नमूना"], "hin_Deva", "eng_Latn"))'
+## Local free-text model
+
+The backend contains an optional, lazy IndicTrans2 adapter. It loads only a checkpoint already present on disk; it never downloads model files or calls an external translation API. No checkpoint is bundled or configured in this repository, and real model inference has not been verified here. Consequently, document-text translation reports unavailable unless a compatible local checkpoint and optional dependencies are installed. The selector's static catalog and free-text translation status are separate.
+
+IndicTrans2 is a candidate, not universal coverage. Upstream describes 22 scheduled Indian languages and several script variants, but a checkpoint's supported source/target script pairs must be checked against that exact checkpoint. The gated 320M distilled checkpoint is one possible size class; access terms, license, model files, runtime, and hardware requirements are subject to upstream and Hugging Face. Review the upstream instructions before deployment:
+
+- [AI4Bharat IndicTrans2 repository](https://github.com/AI4Bharat/IndicTrans2)
+- [IndicTrans2 Hugging Face interface](https://github.com/AI4Bharat/IndicTrans2/tree/main/huggingface_interface)
+- [Indic-Indic distilled 320M model card](https://huggingface.co/ai4bharat/indictrans2-indic-indic-dist-320M)
+
+The model is not a small frontend dependency. Plan for hundreds of megabytes of checkpoint data, Python/PyTorch/Transformers and IndicTransToolkit dependencies, and additional runtime memory. CPU inference may be slow; CUDA requires a compatible PyTorch/CUDA setup and sufficient GPU memory. This project does not assert latency or accuracy without running the selected checkpoint on target hardware.
+
+After reviewing and accepting the model host's access terms, download the chosen model using the current Hugging Face CLI instructions. For a local directory, configure:
+
+```powershell
+$env:URJA_TRANSLATION_MODEL_PATH = "C:\models\indictrans2-indic-indic-dist-320M"
+$env:URJA_TRANSLATION_DEVICE = "auto" # auto, cpu, or cuda
 ```
 
-Use the matching language codes and script variant from the upstream language table. Check current checkpoint download and hardware requirements before installation. The application does not invoke these commands automatically, and loading a model in the OCR process has not been tested for CPU latency or GPU memory contention. To enable a local model, run it on the same device or behind a loopback-only process, then adapt its batch inference function to this API:
+Optional adapter dependencies are listed in `requirements-translation.txt`. Install them into the same Python environment as the application. The application uses `local_files_only=True`; the checkpoint directory must already contain the model and tokenizer files. On first translation request, the model loads lazily. `auto` selects CUDA when PyTorch reports it available, otherwise CPU. Restart the application after changing the checkpoint path. Do not enable a pair unless that checkpoint supports its exact language/script codes.
 
-```js
-SmartUtilityI18n.registerTranslationProvider("indictrans2", {
-  local: true,
-  modelVersion: "<checkpoint-version>",
-  translateBatch: async (texts, { source, target, signal }) => {
-    // UI locale ids are "en", "hi", etc.; map them with
-    // SmartUtilityI18n.getTranslationLanguageCode(id) before model inference.
-    // Return [{ text, translated: true }, ...].
-  }
-});
-```
+The adapter currently requires a directory path in `URJA_TRANSLATION_MODEL_PATH` (no URL or implicit download). The core `requirements.txt` supplies PyTorch and Transformers; `requirements-translation.txt` supplies IndicTransToolkit. Defaults are `URJA_TRANSLATION_DEVICE=auto`, `URJA_TRANSLATION_MODEL_VERSION=indictrans2-local`, `URJA_TRANSLATION_BATCH_SIZE=4`, and `URJA_TRANSLATION_MAX_NEW_TOKENS=256`. Inference uses 4 beams, float16 on CUDA and float32 on CPU. A `cuda` request falls back to CPU when CUDA is unavailable; inspect `/api/translation/status` for requested and active device. Model loading duration, peak memory, and latency have not been measured because no checkpoint is present.
 
-The current provider interface deliberately returns the original text when a provider is unavailable or errors. Translation results are cached by model version, source language, target language, and exact input text. Extracted values, account identifiers, and the stored OCR response are never sent to the provider by the dashboard's evidence toggle; it only submits OCR source labels and text when a provider is configured.
+## API and privacy
 
-Before enabling the provider, verify script-code handling against the checkpoint's published list. In particular, preserve the selected Kashmiri, Manipuri, and Sindhi script variants and Urdu's right-to-left display. Unrecognized language/script pairs should remain untranslated and be flagged for review rather than silently normalized.
+- `GET /api/translation/status` reports whether a local checkpoint is configured/available and whether the provider is local-only.
+- `POST /api/translate` accepts a bounded batch of texts, explicit source/target locale IDs, and optional protected values. `auto` source detection is not implemented; choose an explicit supported source. Unsupported pairs and unavailable models return the original text with `translated: false` and a reason.
+- `POST /api/translation/unload` clears the in-memory cache and unloads the model.
+
+The service uses a bounded process-local LRU cache keyed by model version, source locale, target locale, and protected text. Protected values are replaced before inference and restored only for the request; the cache stores placeholder-form output, not those customer values. The frontend disables its own translation cache for extracted evidence. Keep the API bound to a trusted local interface and do not register a remote provider for bill data.
+
+## Verification
+
+Run the translation tests with `python -m unittest tests.test_translation -v`, and the full backend suite with `python -m unittest discover tests`. The tests use a fake local provider; they verify API behavior and safety handling, not IndicTrans2 translation quality or checkpoint compatibility. A real model requires a separately provisioned checkpoint and manual language-pair review.

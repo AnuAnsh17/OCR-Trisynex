@@ -102,7 +102,7 @@
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || `Request failed (${response.status})`));
             documents = data.documents || [data];
-            picker.innerHTML = documents.map((doc, index) => `<option value="${index}">${escapeHtml(doc.document?.document?.filename || doc.document_id || `Document ${index + 1}`)} · ${escapeHtml(doc.status || "unknown")}</option>`).join("");
+            picker.innerHTML = documents.map((doc, index) => {const statusKey=`status.${doc.status||"unknown"}`; const status=t(statusKey)===statusKey?humanize(doc.status||"unknown"):t(statusKey); return `<option value="${index}">${escapeHtml(doc.document?.document?.filename || doc.document_id || `${t("other.document")} ${index + 1}`)} · ${escapeHtml(status)}</option>`;}).join("");
             pickerWrap.classList.toggle("hidden", documents.length < 2);
             showDocument(0);
             results.classList.remove("hidden");
@@ -124,7 +124,7 @@
     function updateElapsed() { byId("processing-elapsed").textContent = t("processing.elapsed",{seconds:Math.floor((Date.now() - startedAt) / 1000)}); }
     function renderError(error) {
         errorPanel.classList.remove("hidden");
-        errorPanel.innerHTML = `<strong>Processing failed</strong><p>${escapeHtml(error.message || "The server could not process this upload.")}</p><div class="error-actions"><button type="button" id="retry-button" class="secondary-button">Try again</button><button type="button" id="back-button" class="quiet-button">Back to upload</button></div>`;
+        errorPanel.innerHTML = `<strong>${escapeHtml(t("processing.failed"))}</strong><p>${escapeHtml(error.message || t("processing.error"))}</p><div class="error-actions"><button type="button" id="retry-button" class="secondary-button">${escapeHtml(t("processing.retry"))}</button><button type="button" id="back-button" class="quiet-button">${escapeHtml(t("processing.back"))}</button></div>`;
         byId("retry-button").addEventListener("click", () => form.requestSubmit());
         byId("back-button").addEventListener("click", () => { errorPanel.classList.add("hidden"); byId("upload-heading").scrollIntoView({ behavior: "smooth" }); });
     }
@@ -143,25 +143,25 @@
         byId("result-heading").textContent = status === "completed" ? t("processing.complete") : status === "completed_with_errors" ? t("processing.warnings") : status === "failed" ? t("processing.failed") : t("processing.finished");
         byId("result-status").textContent = t(`status.${status}`) === `status.${status}` ? humanize(status) : t(`status.${status}`);
         byId("result-status").className = `result-pill ${status === "failed" ? "is-error" : status === "completed_with_errors" ? "is-warning" : "is-success"}`;
-        byId("result-filename").textContent = doc.filename || (raw.sources || []).map(source => source.filename).join(", ") || "Uploaded document";
+        byId("result-filename").textContent = doc.filename || (raw.sources || []).map(source => source.filename).join(", ") || t("results.uploaded");
         const timingText = data.timing?.total_ms 
             ? `⚡ ${data.timing.total_ms < 1000 ? Math.round(data.timing.total_ms) + "ms" : (data.timing.total_ms / 1000).toFixed(2) + "s"} (${raw.ocr_engine || "OCR"})` 
             : "";
         byId("result-meta").textContent = [
-            humanize(doc.document_type || "unknown document"), 
-            `${doc.page_count ?? pages.length ?? 0} ${(doc.page_count ?? pages.length) === 1 ? "page" : "pages"}`, 
-            `${Math.round((doc.document_type_confidence || 0) * 100)}% type confidence`,
+            doc.document_type==="electricity_bill"?t("overview.provider"):humanize(doc.document_type || t("other.document")),
+            t((doc.page_count ?? pages.length) === 1 ? "results.page" : "results.pages",{count:i18n?.formatLocalizedNumber(doc.page_count ?? pages.length) ?? (doc.page_count ?? pages.length)}),
+            t("results.typeConfidence",{percent:Math.round((doc.document_type_confidence || 0) * 100)}),
             timingText
         ].filter(Boolean).join(" · ");
         const warning = byId("partial-warning");
         if (failedPages || status === "completed_with_errors") {
             const succeeded = pages.length - failedPages;
-            warning.textContent = `${humanize(status)}${pages.length ? ` · ${succeeded} of ${pages.length} pages processed` : ""}${failedPages ? ` · ${failedPages} page${failedPages === 1 ? "" : "s"} reported an OCR error` : ""}`;
+            warning.textContent = failedPages ? t("results.partial",{status:t(`status.${status}`),succeeded,total:pages.length,failed:failedPages}) : t("results.partialSimple",{status:t(`status.${status}`),succeeded,total:pages.length});
             warning.classList.remove("hidden");
         } else warning.classList.add("hidden");
         const resultError = byId("result-error");
         if (status === "failed") {
-            resultError.innerHTML = `<strong>Processing failed</strong><p>${escapeHtml(data.error || "The server marked this document as failed.")}</p><div class="error-actions"><button type="button" id="result-retry" class="secondary-button">Try again</button><button type="button" id="result-back" class="quiet-button">Back to upload</button></div>`;
+            resultError.innerHTML = `<strong>${escapeHtml(t("processing.failed"))}</strong><p>${escapeHtml(data.error || t("results.error"))}</p><div class="error-actions"><button type="button" id="result-retry" class="secondary-button">${escapeHtml(t("processing.retry"))}</button><button type="button" id="result-back" class="quiet-button">${escapeHtml(t("processing.back"))}</button></div>`;
             resultError.classList.remove("hidden");
             byId("result-retry").addEventListener("click", () => form.requestSubmit());
             byId("result-back").addEventListener("click", () => { results.classList.add("hidden"); byId("upload-heading").scrollIntoView({ behavior: "smooth" }); });
@@ -221,7 +221,7 @@
             const confidence = evidence.map(entry => entry.confidence).filter(conf => conf !== null && conf !== undefined);
             const status = item.candidate || evidence.some(entry=>entry.needs_review) ? t("status.needsReview") : confidence.length ? `${t("evidence.confidence")}: ${confidence.map(conf => `${Math.round(conf * 100)}%`).join(", ")}` : evidence.length ? t("evidence.linkedNoConfidence") : t("evidence.notReturned");
             const encodedEvidence = encodeURIComponent(JSON.stringify(evidence));
-            return `<button type="button" class="semantic-field ${item.candidate || evidence.some(entry=>entry.needs_review) ? "needs-review" : ""}" data-field-path="${escapeHtml(path)}" data-evidence="${escapeHtml(encodedEvidence)}"><span>${escapeHtml(item.key)}<i>${escapeHtml(status)}</i></span><strong>${escapeHtml(shown)}</strong>${evidence[0]?.source_label ? `<small>${escapeHtml(evidence[0].source_label)} · Original OCR label</small>` : ""}${evidence[0]?.source_text ? `<small lang="und">${escapeHtml(evidence[0].source_text)}</small>` : ""}</button>`;
+            return `<button type="button" class="semantic-field ${item.candidate || evidence.some(entry=>entry.needs_review) ? "needs-review" : ""}" data-field-path="${escapeHtml(path)}" data-evidence="${escapeHtml(encodedEvidence)}"><span>${escapeHtml(item.key)}<i>${escapeHtml(status)}</i></span><strong>${escapeHtml(shown)}</strong>${evidence[0]?.source_label ? `<small>${escapeHtml(evidence[0].source_label)} · ${escapeHtml(t("evidence.originalLabel"))}</small>` : ""}${evidence[0]?.source_text ? `<small lang="und">${escapeHtml(evidence[0].source_text)}</small>` : ""}</button>`;
         }).join("")}</div>`;
     }
     function renderDynamicTable(title, rows, key) {
@@ -229,14 +229,14 @@
         if (!columns.length) return "";
         const table = `<div class="table-scroll"><table class="generic-doc-table"><thead><tr>${columns.map(column => `<th>${escapeHtml(displayLabel(column))}</th>`).join("")}</tr></thead><tbody>${rows.map(row => `<tr>${columns.map(column => `<td>${escapeHtml(typeof row?.[column] === "number" && isMoneyKey(column) ? formatCurrency(row[column]) : formatValue(row?.[column]))}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
         const chart = key === "consumption_history" && rows.length ? renderConsumptionChart(rows) : "";
-        return `<details class="semantic-panel"><summary>${escapeHtml(title)}<span class="subtle-label">${rows.length} entries</span></summary><div class="semantic-panel-body">${chart}${table}</div></details>`;
+        return `<details class="semantic-panel"><summary>${escapeHtml(title)}<span class="subtle-label">${t("sections.entries",{count:i18n?.formatLocalizedNumber(rows.length) ?? rows.length})}</span></summary><div class="semantic-panel-body">${chart}${table}</div></details>`;
     }
     function renderConsumptionChart(rows) {
         const points = rows.map((row, index) => ({ label: row.period || `Period ${index+1}`, units: Number(row.units) })).filter(point => Number.isFinite(point.units));
         if (!points.length) return "";
         const max = Math.max(...points.map(point => point.units), 1), width = Math.max(360, points.length * 90), chartHeight = 132;
         const bars = points.map((point, index) => { const height = Math.max(2, point.units / max * 94), x = index * 90 + 26; return `<g><rect x="${x}" y="${chartHeight-height-18}" width="38" height="${height}" rx="3" fill="#24775b"/><text x="${x+19}" y="${chartHeight-height-24}" text-anchor="middle">${escapeHtml(point.units)}</text><text x="${x+19}" y="${chartHeight-2}" text-anchor="middle">${escapeHtml(point.label)}</text></g>`; }).join("");
-        return `<div class="consumption-chart"><svg role="img" aria-label="Consumption history chart" viewBox="0 0 ${width} ${chartHeight}" preserveAspectRatio="xMinYMin meet">${bars}</svg></div>`;
+        return `<div class="consumption-chart"><svg role="img" aria-label="${escapeHtml(t("chart.consumptionHistory"))}" viewBox="0 0 ${width} ${chartHeight}" preserveAspectRatio="xMinYMin meet">${bars}</svg></div>`;
     }
     function flattenSemantic(semantic) {
         const groups = [];
@@ -270,24 +270,28 @@
     }
     function renderTables(tables) {
         const container = byId("generic-tables-container");
-        byId("table-count").textContent = tables.length;
+        byId("table-count").textContent = i18n?.formatLocalizedNumber(tables.length) ?? tables.length;
         byId("tables-section").classList.toggle("hidden", !tables.length);
         container.innerHTML = tables.map((table, index) => {
             const columns = table.columns || [], rows = table.rows || [];
             const headers = columns.length ? `<thead><tr>${columns.map(column => `<th>${escapeHtml(formatValue(column))}</th>`).join("")}</tr></thead>` : "";
-            const body = rows.map(row => `<tr>${(Array.isArray(row) ? row : [row]).map(cell => `<td>${escapeHtml(formatValue(cell))}</td>`).join("")}</tr>`).join("");
-            const metadata = [table.page ? `Page ${table.page}` : "", table.confidence != null ? `${Math.round(table.confidence * 100)}% confidence` : ""].filter(Boolean).join(" · ");
-            return `<details class="table-disclosure"><summary><span>${escapeHtml(table.title || `Table ${index + 1}`)}</span><small>${escapeHtml(metadata)}</small></summary><div class="table-scroll"><table class="generic-doc-table">${headers}<tbody>${body || `<tr><td>No rows reported.</td></tr>`}</tbody></table></div></details>`;
+        const body = rows.map(row => `<tr>${(Array.isArray(row) ? row : [row]).map(cell => `<td>${escapeHtml(formatValue(cell))}</td>`).join("")}</tr>`).join("");
+            const metadata = [table.page ? t("viewer.page",{current:table.page,total:"?"}) : "", table.confidence != null ? t("other.confidenceValue",{percent:Math.round(table.confidence * 100)}) : ""].filter(Boolean).join(" · ");
+            return `<details class="table-disclosure"><summary><span>${escapeHtml(table.title || t("other.table",{number:index + 1}))}</span><small>${escapeHtml(metadata)}</small></summary><div class="table-scroll"><table class="generic-doc-table">${headers}<tbody>${body || `<tr><td>${escapeHtml(t("technical.noRows"))}</td></tr>`}</tbody></table></div></details>`;
         }).join("");
     }
     function renderValidation(validation) {
         const checks = validation.checks || [], section = byId("validation-section");
+        const validationLabel=state=>{const normalized=String(state||"unknown").toLowerCase(), validationKey=`validation.${normalized}`, statusKey=`status.${normalized}`; return t(validationKey)!==validationKey?t(validationKey):t(statusKey)!==statusKey?t(statusKey):humanize(normalized);};
+        const validationNames={meter_reading_calculation:"meterReadingCalculation",bill_amount_addition:"billAmountAddition",sanctioned_load_sanity:"sanctionedLoadSanity",evidence_conflict:"evidenceConflict",cross_page_corroboration:"crossPageCorroboration"};
         section.classList.toggle("hidden", !checks.length && !validation.status);
-        byId("validation-summary").textContent = validation.status ? humanize(validation.status) : "";
+        byId("validation-summary").textContent = validation.status ? validationLabel(validation.status) : "";
         byId("validation-checks-container").innerHTML = checks.map((check,index) => {
             const state = String(check.status || "unknown").toLowerCase();
-            const detail = check.details ? `<details class="check-details"><summary>Details</summary><pre>${escapeHtml(JSON.stringify(check.details, null, 2))}</pre></details>` : "";
-            return `<article class="validation-item ${escapeHtml(state)}"><span class="validation-icon" aria-hidden="true">${state === "passed" ? "✓" : state === "warning" ? "!" : state === "conflict" || state === "failed" ? "×" : "·"}</span><div><strong>${escapeHtml(humanize(check.name || "Check"))}</strong><p data-validation-message="${index}" lang="en">${escapeHtml(check.message || "")}</p><small class="translation-state" data-validation-translation="${index}"></small>${detail}</div><span class="validation-state">${escapeHtml(humanize(state))}</span></article>`;
+            const detail = check.details ? `<details class="check-details"><summary>${escapeHtml(t("validation.details"))}</summary><pre>${escapeHtml(JSON.stringify(check.details, null, 2))}</pre></details>` : "";
+            const nameKey=validationNames[check.name];
+            const checkName=nameKey?t(`validation.${nameKey}`):displayLabel(check.name || "",t("other.field"));
+            return `<article class="validation-item ${escapeHtml(state)}"><span class="validation-icon" aria-hidden="true">${state === "passed" ? "✓" : state === "warning" ? "!" : state === "conflict" || state === "failed" ? "×" : "·"}</span><div><strong>${escapeHtml(checkName)}</strong><p data-validation-message="${index}" lang="en">${escapeHtml(check.message || "")}</p><small class="translation-state" data-validation-translation="${index}"></small>${detail}</div><span class="validation-state">${escapeHtml(validationLabel(state))}</span></article>`;
         }).join("");
         const target=i18n?.getLanguage() || "en";
         const renderedDocument=activeDoc;
@@ -308,21 +312,22 @@
         const addFields=dedupe(normalized.additional_fields,fields,"field_id"), addTables=dedupe(normalized.additional_tables,normalized.tables,"table_id"), addSections=dedupe(normalized.additional_sections,sections,"section_id"), addElements=dedupe(normalized.additional_elements,visuals,"element_id");
         const unmapped=normalized.unmapped_blocks||[], pageTexts=(normalized.pages||[]).filter(page=>page.full_text);
         const additionalCount=addFields.length+addTables.length+addSections.length+addElements.length+unmapped.length+pageTexts.length;
+        const pageLabel=page=>page==null?t("common.notReported"):t("viewer.page",{current:page,total:"?"});
         const hasOther = sections.length || fields.length || visuals.length || additionalCount || processingError;
         byId("other-section").classList.toggle("hidden", !hasOther);
-        byId("other-count").textContent = `${sections.length + fields.length + visuals.length + additionalCount}`;
-        byId("generic-sections-container").innerHTML = sections.length ? `<h4>Detected sections</h4>${sections.map(section => `<details class="other-disclosure"><summary>${escapeHtml(section.title || "Section")} <small>${escapeHtml([section.page && `Page ${section.page}`, section.type].filter(Boolean).join(" · "))}</small></summary><pre>${escapeHtml(section.content || "")}</pre></details>`).join("")}` : "";
-        byId("generic-fields-container").innerHTML = fields.length ? `<h4>Detected fields</h4>${renderGenericFields(fields)}` : "";
-        byId("generic-visuals-container").innerHTML = visuals.length ? `<h4>Detected elements</h4>${visuals.map(visual => `<details class="other-disclosure"><summary>${escapeHtml(humanize(visual.type || "Element"))} <small>Page ${escapeHtml(visual.page || "—")}</small></summary><pre>${escapeHtml(JSON.stringify(visual, null, 2))}</pre></details>`).join("")}` : "";
-        byId("additional-data-container").innerHTML = `${processingError ? `<div class="error-inline"><strong>Processing error</strong><p>${escapeHtml(processingError)}</p></div>` : ""}${addFields.length ? `<h4>Additional extracted fields</h4>${renderGenericFields(addFields)}` : ""}${addTables.length ? `<h4>Additional tables</h4>${renderTablesMarkup(addTables)}` : ""}${addSections.length ? `<h4>Additional sections</h4>${addSections.map(section => `<details class="other-disclosure"><summary>${escapeHtml(section.title || "Section")} · Page ${escapeHtml(section.page || "—")}</summary><pre>${escapeHtml(section.content || "")}</pre></details>`).join("")}` : ""}${addElements.length ? `<h4>Additional visual elements</h4>${addElements.map(element => `<details class="other-disclosure"><summary>${escapeHtml(humanize(element.type || "Element"))} · Page ${escapeHtml(element.page || "—")}</summary><pre>${escapeHtml(JSON.stringify(element, null, 2))}</pre></details>`).join("")}` : ""}${unmapped.length ? `<h4>Unmapped OCR blocks</h4>${unmapped.map((block,index)=>`<details class="other-disclosure"><summary>Block ${index+1} · Page ${escapeHtml(block.page || "—")}</summary><pre>${escapeHtml(JSON.stringify(block,null,2))}</pre></details>`).join("")}` : ""}${pageTexts.length ? `<h4>Full page OCR text</h4>${pageTexts.map(page=>`<details class="other-disclosure"><summary>Page ${escapeHtml(page.page_number)} · ${escapeHtml(page.source_filename||page.source_id||"")}</summary><pre>${escapeHtml(page.full_text)}</pre></details>`).join("")}` : ""}`;
+        byId("other-count").textContent = i18n?.formatLocalizedNumber(sections.length + fields.length + visuals.length + additionalCount) ?? `${sections.length + fields.length + visuals.length + additionalCount}`;
+        byId("generic-sections-container").innerHTML = sections.length ? `<h4>${t("other.detectedSections")}</h4>${sections.map(section => `<details class="other-disclosure"><summary>${escapeHtml(section.title || t("other.section"))} <small>${escapeHtml([section.page && t("viewer.page",{current:section.page,total:"?"}), section.type].filter(Boolean).join(" · "))}</small></summary><pre>${escapeHtml(section.content || "")}</pre></details>`).join("")}` : "";
+        byId("generic-fields-container").innerHTML = fields.length ? `<h4>${t("other.detectedFields")}</h4>${renderGenericFields(fields)}` : "";
+        byId("generic-visuals-container").innerHTML = visuals.length ? `<h4>${t("other.detectedElements")}</h4>${visuals.map(visual => `<details class="other-disclosure"><summary>${escapeHtml(visual.type || t("other.element"))} <small>${escapeHtml(visual.page ? t("viewer.page",{current:visual.page,total:"?"}) : t("common.notReported"))}</small></summary><pre>${escapeHtml(JSON.stringify(visual, null, 2))}</pre></details>`).join("")}` : "";
+        byId("additional-data-container").innerHTML = `${processingError ? `<div class="error-inline"><strong>${t("other.processingError")}</strong><p>${escapeHtml(processingError)}</p></div>` : ""}${addFields.length ? `<h4>${t("other.additionalFields")}</h4>${renderGenericFields(addFields)}` : ""}${addTables.length ? `<h4>${t("other.additionalTables")}</h4>${renderTablesMarkup(addTables)}` : ""}${addSections.length ? `<h4>${t("other.additionalSections")}</h4>${addSections.map(section => `<details class="other-disclosure"><summary>${escapeHtml(section.title || t("other.section"))} · ${escapeHtml(pageLabel(section.page))}</summary><pre>${escapeHtml(section.content || "")}</pre></details>`).join("")}` : ""}${addElements.length ? `<h4>${t("other.additionalElements")}</h4>${addElements.map(element => `<details class="other-disclosure"><summary>${escapeHtml(element.type || t("other.element"))} · ${escapeHtml(pageLabel(element.page))}</summary><pre>${escapeHtml(JSON.stringify(element, null, 2))}</pre></details>`).join("")}` : ""}${unmapped.length ? `<h4>${t("other.unmapped")}</h4>${unmapped.map((block,index)=>`<details class="other-disclosure"><summary>${t("other.block",{number:index+1})} · ${escapeHtml(pageLabel(block.page))}</summary><pre>${escapeHtml(JSON.stringify(block,null,2))}</pre></details>`).join("")}` : ""}${pageTexts.length ? `<h4>${t("other.pageText")}</h4>${pageTexts.map(page=>`<details class="other-disclosure"><summary>${escapeHtml(pageLabel(page.page_number))} · ${escapeHtml(page.source_filename||page.source_id||"")}</summary><pre>${escapeHtml(page.full_text)}</pre></details>`).join("")}` : ""}`;
     }
     function renderGenericFields(fields) {
-        return `<div class="table-scroll"><table class="generic-doc-table"><thead><tr><th>${t("other.originalLabel")}</th><th>${t("other.value")}</th><th>${t("other.page")}</th><th>${t("other.confidence")}</th><th>${t("other.mapping")}</th></tr></thead><tbody>${fields.map(field => { const source=field.source||{}, sourceId=source.source_id||field.source_id, sourcePage=source.source_page_number??field.source_page_number; const mapped=sourceId&&sourcePage!=null ? activeDoc?.semantic?.evidence?.find(item=>item.source_label===field.label&&item.source_id===sourceId&&Number(item.source_page_number)===Number(sourcePage)) : null; const local=hasIndicScript(field.label); const mapping=mapped ? displayLabel(mapped.canonical_field || mapped.field) : local ? t("other.localReview") : t("other.unmappedValue"); return `<tr><td lang="und">${escapeHtml(field.label || field.field_id || "Field")}</td><td>${escapeHtml(formatValue(field.value))}</td><td>${escapeHtml(field.page || "")}</td><td>${field.confidence == null ? t("evidence.notReported") : escapeHtml(`${Math.round(field.confidence*100)}%`)}</td><td>${escapeHtml(mapping)}</td></tr>`; }).join("")}</tbody></table></div>`;
+        return `<div class="table-scroll"><table class="generic-doc-table"><thead><tr><th>${t("other.originalLabel")}</th><th>${t("other.value")}</th><th>${t("other.page")}</th><th>${t("other.confidence")}</th><th>${t("other.mapping")}</th></tr></thead><tbody>${fields.map(field => { const source=field.source||{}, sourceId=source.source_id||field.source_id, sourcePage=source.source_page_number??field.source_page_number; const mapped=sourceId&&sourcePage!=null ? activeDoc?.semantic?.evidence?.find(item=>item.source_label===field.label&&item.source_id===sourceId&&Number(item.source_page_number)===Number(sourcePage)) : null; const local=hasIndicScript(field.label); const mapping=mapped ? displayLabel(mapped.canonical_field || mapped.field) : local ? t("other.localReview") : t("other.unmappedValue"); return `<tr><td lang="und">${escapeHtml(field.label || field.field_id || t("other.field"))}</td><td>${escapeHtml(formatValue(field.value))}</td><td>${escapeHtml(field.page || "")}</td><td>${field.confidence == null ? t("evidence.notReported") : escapeHtml(`${Math.round(field.confidence*100)}%`)}</td><td>${escapeHtml(mapping)}</td></tr>`; }).join("")}</tbody></table></div>`;
     }
     function renderTablesMarkup(tables) {
         return tables.map((table, index) => {
             const columns = table.columns || table.headers || [], rows = table.rows || [];
-            return `<details class="other-disclosure"><summary>${escapeHtml(table.title || `Table ${index+1}`)} · Page ${escapeHtml(table.page || "—")}</summary><div class="table-scroll"><table class="generic-doc-table">${columns.length ? `<thead><tr>${columns.map(column => `<th>${escapeHtml(formatValue(column))}</th>`).join("")}</tr></thead>` : ""}<tbody>${rows.map(row => `<tr>${(Array.isArray(row)?row:[row]).map(cell=>`<td>${escapeHtml(formatValue(cell))}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
+            return `<details class="other-disclosure"><summary>${escapeHtml(table.title || t("other.table",{number:index+1}))} · ${escapeHtml(table.page ? t("viewer.page",{current:table.page,total:"?"}) : t("common.notReported"))}</summary><div class="table-scroll"><table class="generic-doc-table">${columns.length ? `<thead><tr>${columns.map(column => `<th>${escapeHtml(formatValue(column))}</th>`).join("")}</tr></thead>` : ""}<tbody>${rows.map(row => `<tr>${(Array.isArray(row)?row:[row]).map(cell=>`<td>${escapeHtml(formatValue(cell))}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
         }).join("");
     }
 
@@ -330,11 +335,15 @@
         const list = activeDoc?.semantic?.evidence || [];
         return utils.getEvidence(list, path);
     }
-    let lastEvidence = null;
+    let lastEvidence = null, evidenceMode = "original", evidenceTranslationRequest = 0;
     function showEvidence(path, encoded = "") {
+        evidenceTranslationRequest++;
+        evidenceMode = "original";
         let matches = [];
         try { matches = encoded ? JSON.parse(decodeURIComponent(encoded)) : findEvidence(path); } catch { matches = findEvidence(path); }
         lastEvidence = {path,matches};
+        const sourceSelect=byId("evidence-source-language"), sourceHint=matches.find(item=>item.source_language)?.source_language||activeDoc?.raw_ocr?.language;
+        sourceSelect.value=sourceHint&&Array.from(sourceSelect.options).some(option=>option.value===sourceHint)?sourceHint:"auto";
         renderEvidenceContent(path,matches);
         const backdrop = byId("popover-backdrop"), popover = byId("evidence-popover");
         backdrop.classList.remove("hidden"); popover.classList.remove("hidden");
@@ -343,24 +352,37 @@
     function renderEvidenceContent(path, matches, translated = null) {
         byId("evidence-title").textContent = displayLabel(path);
         byId("evidence-content").innerHTML = matches.length ? matches.map((item,index) => `<dl class="evidence-list">${[
-            [t("evidence.canonical"), item.field || path], [t("evidence.originalLabel"), translated?.[index]?.label || item.source_label || t("evidence.notProvided")], [t("evidence.source"), item.source_page_number != null ? `${t("viewer.page",{current:item.source_page_number,total:item.total_pages ?? "?"})}${item.source_id ? ` · ${item.source_id}` : ""}` : item.page != null ? `Page ${item.page}${item.source_id ? ` · ${item.source_id}` : ""}` : t("evidence.notReported")], [t("evidence.table"), item.source_table || item.table || t("evidence.notReported")], [t("evidence.ocrText"), translated?.[index]?.text || item.source_text || item.text || t("evidence.notReported")], [t("evidence.confidence"), item.confidence == null ? t("evidence.notReported") : `${Math.round(item.confidence * 100)}%`], [t("evidence.review"), item.needs_review ? t("evidence.needsReview") : t("evidence.notAssessed")], [t("evidence.extracted"), formatValue(item.original_value ?? item.value)], [t("evidence.normalized"), formatValue(item.value)], [t("evidence.bbox"), item.bbox ? JSON.stringify(item.bbox) : t("evidence.notReported")]
-        ].map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>`).join("") : `<p class="subtle-label">The API did not return source evidence for this field.</p>`;
+            [t("evidence.canonical"), displayLabel(item.canonical_field || item.field || path,item.source_label||"")], [t("evidence.originalLabel"), translated?.[index]?.label || item.source_label || t("evidence.notProvided")], [t("evidence.source"), item.source_page_number != null ? `${t("viewer.page",{current:item.source_page_number,total:item.total_pages ?? "?"})}${item.source_id ? ` · ${item.source_id}` : ""}` : item.page != null ? `${t("viewer.page",{current:item.page,total:"?"})}${item.source_id ? ` · ${item.source_id}` : ""}` : t("evidence.notReported")], [t("evidence.table"), item.source_table || item.table || t("evidence.notReported")], [t("evidence.ocrText"), translated?.[index]?.text || item.source_text || item.text || t("evidence.notReported")], [t("evidence.confidence"), item.confidence == null ? t("evidence.notReported") : `${Math.round(item.confidence * 100)}%`], [t("evidence.review"), item.needs_review ? t("evidence.needsReview") : t("evidence.notAssessed")], [t("evidence.extracted"), formatValue(item.original_value ?? item.value)], [t("evidence.normalized"), formatValue(item.value)], [t("evidence.bbox"), item.bbox ? JSON.stringify(item.bbox) : t("evidence.notReported")]
+        ].map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>`).join("") : `<p class="subtle-label">${t("evidence.noEvidence")}</p>`;
         if (!translated) byId("evidence-translation-status").textContent = "";
     }
-    byId("show-evidence-original").addEventListener("click", () => { if(lastEvidence)renderEvidenceContent(lastEvidence.path,lastEvidence.matches); });
-    byId("show-evidence-translation").addEventListener("click", async () => {
+    function protectedDocumentValues() {
+        const values=[];
+        const addTree=(value,key="")=>{
+            if (value == null) return;
+            if (Array.isArray(value)) {value.forEach(item=>addTree(item,key));return;}
+            if (typeof value === "object") {Object.entries(value).forEach(([childKey,child])=>addTree(child,childKey));return;}
+            if (/(name|address|number|mobile|phone|email|gstin|cin|account|consumer|meter|amount|dues|arrears|units|reading|tariff_code|bill_number|customer_id)/i.test(key)) values.push(String(value));
+        };
+        addTree(activeDoc?.semantic);
+        return [...new Set(values.filter(value=>value.length>1))];
+    }
+    async function translateEvidence() {
         if (!lastEvidence) return;
+        const requestId=++evidenceTranslationRequest, originalEvidence=lastEvidence, locale=i18n?.getLanguage() || "en";
         byId("evidence-translation-status").textContent = t("translation.loading");
-        const locale=i18n?.getLanguage() || "en";
-        const translated=await Promise.all(lastEvidence.matches.map(async item=>{
-            const sourceText=String(item.source_text||item.text||""); const label=String(item.source_label||"");
-            const [text,labelResult]=await Promise.all([i18n?.translateText(sourceText,{target:locale}),i18n?.translateText(label,{target:locale})]);
-            return {text:text?.translated?text.text:sourceText,label:labelResult?.translated?labelResult.text:label};
-        }));
-        renderEvidenceContent(lastEvidence.path,lastEvidence.matches,translated);
-        byId("evidence-translation-status").textContent=translated.every((item,index)=>item.text===String(lastEvidence.matches[index].source_text||lastEvidence.matches[index].text||"")&&item.label===String(lastEvidence.matches[index].source_label||"")) ? t("translation.notConfigured") : "";
-    });
-    function closeEvidence() { byId("evidence-popover").classList.add("hidden"); byId("popover-backdrop").classList.add("hidden"); }
+        const texts=originalEvidence.matches.flatMap(item=>[String(item.source_label||""),String(item.source_text||item.text||"")]);
+        const source=byId("evidence-source-language").value || "auto";
+        const results=await i18n.translateBatch(texts,{source,target:locale,cache:false,protectedValues:protectedDocumentValues()});
+        if (requestId!==evidenceTranslationRequest || originalEvidence!==lastEvidence || locale!==i18n.getLanguage()) return;
+        evidenceMode="translated";
+        const translated=originalEvidence.matches.map((item,index)=>({label:results[index*2]?.translated?results[index*2].text:item.source_label||"",text:results[index*2+1]?.translated?results[index*2+1].text:item.source_text||item.text||"",labelTranslated:Boolean(results[index*2]?.translated),textTranslated:Boolean(results[index*2+1]?.translated)}));
+        renderEvidenceContent(originalEvidence.path,originalEvidence.matches,translated);
+        byId("evidence-translation-status").textContent=translated.some(item=>item.labelTranslated||item.textTranslated) ? translated.every(item=>item.labelTranslated||item.textTranslated) ? "" : t("translation.unavailable") : results.some(result=>result?.reason==="unsupported_language_pair") ? t("translation.unsupportedSource") : t("translation.notConfigured");
+    }
+    byId("show-evidence-original").addEventListener("click", () => { evidenceTranslationRequest++; evidenceMode="original"; if(lastEvidence)renderEvidenceContent(lastEvidence.path,lastEvidence.matches); });
+    byId("show-evidence-translation").addEventListener("click", translateEvidence);
+    function closeEvidence() { evidenceTranslationRequest++; evidenceMode="original"; byId("evidence-popover").classList.add("hidden"); byId("popover-backdrop").classList.add("hidden"); }
     byId("close-evidence").addEventListener("click", closeEvidence);
     byId("popover-backdrop").addEventListener("click", closeEvidence);
     document.addEventListener("keydown", event => { if (event.key === "Escape") closeEvidence(); });
@@ -379,12 +401,12 @@
         viewerPageIndex = 0;
         renderViewerPage();
         const thumbnails = byId("viewer-thumbnails");
-        thumbnails.innerHTML = viewerPages.map((page, index) => `<button type="button" class="thumbnail-button" data-page-index="${index}">Page ${index+1}<small>${escapeHtml(page.source_filename || sources.find(source => source.source_id === page.source_id)?.filename || "Source")}</small></button>`).join("");
+        thumbnails.innerHTML = viewerPages.map((page, index) => `<button type="button" class="thumbnail-button" data-page-index="${index}">${escapeHtml(t("viewer.page",{current:i18n?.formatLocalizedNumber(index+1) ?? index+1,total:i18n?.formatLocalizedNumber(viewerPages.length) ?? viewerPages.length}))}<small>${escapeHtml(page.source_filename || sources.find(source => source.source_id === page.source_id)?.filename || t("evidence.source"))}</small></button>`).join("");
         thumbnails.querySelectorAll("[data-page-index]").forEach(button => button.addEventListener("click", () => { viewerPageIndex = Number(button.dataset.pageIndex); renderViewerPage(); }));
     }
     function renderViewerPage() {
         const page = viewerPages[viewerPageIndex]; if (!page) return;
-        byId("viewer-page-label").textContent = `Page ${viewerPageIndex+1} of ${viewerPages.length}`;
+        byId("viewer-page-label").textContent = t("viewer.page",{current:i18n?.formatLocalizedNumber(viewerPageIndex+1) ?? viewerPageIndex+1,total:i18n?.formatLocalizedNumber(viewerPages.length) ?? viewerPages.length});
         byId("viewer-prev").disabled = viewerPageIndex === 0; byId("viewer-next").disabled = viewerPageIndex === viewerPages.length-1;
         const image = byId("document-preview"), sourceId = page.source_id || activeDoc?.raw_ocr?.sources?.[0]?.source_id;
         const previewUrl = `/api/documents/${encodeURIComponent(activeDoc.document_id)}/preview?source_id=${encodeURIComponent(sourceId)}&page=${encodeURIComponent(page.page_number || page.order || viewerPageIndex+1)}`;
@@ -428,7 +450,7 @@
     function showJson(which) {
         if (!activeDoc) return;
         const data = which === "raw" ? activeDoc.raw_ocr : which === "normalized" ? activeDoc.document : activeDoc.semantic;
-        byId("json-title").textContent = ({ raw: "Raw IndicOCR JSON", normalized: "Normalized document JSON", semantic: "Semantic JSON" })[which];
+        byId("json-title").textContent = ({ raw: t("technical.raw"), normalized: t("technical.normalized"), semantic: t("technical.semantic") })[which];
         byId("json-code-block").textContent = JSON.stringify(data ?? {}, null, 2);
         byId("json-display-wrapper").classList.remove("hidden");
         byId("json-display-wrapper").scrollIntoView({ behavior: "smooth", block: "nearest" });
@@ -440,10 +462,30 @@
         link.href = url; link.download = `${activeDoc.document_id || "smart-utility-document"}.json`; link.click();
         URL.revokeObjectURL(url);
     }
-    const languageSelector = byId("language-selector");
+    const languageSelector = byId("language-selector"), languageSearch=byId("language-search"), languageOptions=byId("language-options"), evidenceSourceSelector=byId("evidence-source-language");
     if (languageSelector && i18n) {
-        languageSelector.innerHTML = i18n.getSupportedLanguages().map(language => `<option value="${escapeHtml(language.id)}" lang="${escapeHtml(language.locale)}" dir="${language.direction}">${escapeHtml(language.nativeName)} · ${escapeHtml(language.name)}${language.catalogComplete ? "" : " · English fallback"}</option>`).join("");
+        evidenceSourceSelector.innerHTML=`<option value="auto">${escapeHtml(t("evidence.autoDetect"))}</option>`+i18n.getSupportedLanguages().map(language=>`<option value="${escapeHtml(language.id)}" lang="${escapeHtml(language.locale)}">${escapeHtml(language.nativeName)} · ${escapeHtml(language.name)}</option>`).join("");
+        evidenceSourceSelector.addEventListener("change",()=>{if(evidenceMode==="translated")translateEvidence();});
+        const renderLanguageOptions=()=>{
+            const supported=i18n.getSupportedLanguages();
+            languageSelector.innerHTML=supported.map(language=>{
+            const status=language.optionStatus==="needs_review" ? t("language.statusNeedsReview") : language.optionStatus==="source" ? t("language.statusSource") : language.optionStatus==="partial" ? t("language.statusPartial") : language.localDocumentTranslation==="available"||language.localDocumentTranslation==="configured_unloaded" ? t("language.statusComplete") : t("language.statusTranslated");
+                return `<option value="${escapeHtml(language.id)}" lang="${escapeHtml(language.locale)}" dir="${language.direction}">${escapeHtml(language.nativeName)} · ${escapeHtml(language.name)} — ${escapeHtml(status)}</option>`;
+            }).join("");
+            languageOptions.innerHTML=supported.flatMap(language=>[
+                `<option value="${escapeHtml(`${language.nativeName} — ${language.name}`)}" label="${escapeHtml(language.nativeName)} (${escapeHtml(language.name)})"></option>`,
+                `<option value="${escapeHtml(`${language.name} — ${language.nativeName}`)}" label="${escapeHtml(language.name)} (${escapeHtml(language.nativeName)})"></option>`
+            ]).join("");
+        };
+        const renderLanguageStatus=()=>{
+            const support=i18n.getLanguageSupport(i18n.getLanguage());
+            const uiStatus=!support.uiCatalogComplete||!support.fieldLabelComplete?t("language.coveragePartial"):support.translationReviewStatus==="needs_native_review"?t("language.coverageReviewRequired"):i18n.getLanguage()==="en"?t("language.coverageSource"):t("language.coverageUIOnly");
+            const freeText=support.localDocumentTranslation==="unavailable"?t("translation.notConfigured"):support.localDocumentTranslation==="configured_unloaded"?t("language.statusConfigured"):t("language.statusAvailable");
+            byId("language-status").textContent=`${uiStatus} ${freeText}${support.direction==="rtl"?` ${t("language.rtlNotVerified")}`:""}`;
+        };
+        renderLanguageOptions();
         i18n.initI18n(document, {selector:languageSelector,onChange:()=>{
+            renderLanguageStatus();
             if (selectedFiles.length) renderFiles();
             if (!activeDoc) return;
             const priorPage=viewerPages[viewerPageIndex];
@@ -452,8 +494,32 @@
                 const restored=viewerPages.findIndex(page=>page.source_id===priorPage.source_id&&Number(page.page_number)===Number(priorPage.page_number));
                 if (restored>=0) {viewerPageIndex=restored;renderViewerPage();}
             }
-            if (!byId("evidence-popover").classList.contains("hidden") && lastEvidence) renderEvidenceContent(lastEvidence.path,lastEvidence.matches);
+            if (!byId("evidence-popover").classList.contains("hidden") && lastEvidence) {
+                renderEvidenceContent(lastEvidence.path,lastEvidence.matches);
+                if (evidenceMode==="translated") translateEvidence();
+            }
         }});
+        languageSearch.addEventListener("change",()=>{
+            const normalized=languageSearch.value.trim().toLocaleLowerCase();
+            const match=i18n.getSupportedLanguages().find(language=>[`${language.nativeName} — ${language.name}`,`${language.name} — ${language.nativeName}`].some(name=>name.toLocaleLowerCase()===normalized));
+            if (match) {languageSelector.value=match.id;languageSelector.dispatchEvent(new window.Event("change",{bubbles:true}));languageSearch.value="";}
+        });
+        languageSearch.addEventListener("keydown",event=>{if(event.key==="Escape"){languageSearch.value="";languageSearch.blur();}});
+        if (typeof window.fetch==="function") {
+            i18n.unregisterTranslationProvider("local-api");
+            window.fetch("/api/translation/status").then(response=>response.json()).then(status=>{
+                i18n.setLocalTranslationStatus(status);
+                if (status.model_path_exists) i18n.registerTranslationProvider("local-api",{
+                    local:true,modelVersion:status.model_version||"local-model",
+                    translateBatch:async(texts,{source,target,signal,protectedValues})=>{
+                        const response=await window.fetch("/api/translate",{method:"POST",headers:{"Content-Type":"application/json"},signal,body:JSON.stringify({texts,source_language:source,target_language:target,protected_values:protectedValues})});
+                        if (!response.ok) throw new Error(`Local translation request failed (${response.status})`);
+                        return (await response.json()).translations;
+                    }
+                });
+                renderLanguageOptions(); languageSelector.value=i18n.getLanguage(); renderLanguageStatus();
+            }).catch(()=>{i18n.setLocalTranslationStatus({status:"translation_unavailable",available:false,model_configured:false,local_only:true});renderLanguageStatus();});
+        }
     }
     }
     return { init, getEvidence: utils.getEvidence, payable: utils.payable, formatCurrency: utils.formatCurrency, formatField: utils.formatField, mapBBox: utils.mapBBox, flattenSemanticFields:utils.flattenFields };

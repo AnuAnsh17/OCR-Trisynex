@@ -157,7 +157,7 @@ test('currency, date, phone, units and Unicode formatting preserve source values
   assert.match(utils.formatCurrency(-136000), /1,36,000\.00/);
   assert.match(utils.formatCurrency(-136000), /-/);
   assert.match(utils.formatField('bill.bill_date','01-Oct-2026'), /01 Oct 2026/);
-  assert.match(utils.formatField('customer.mobile','9876543210'), /98765 43210/);
+  assert.match(utils.formatField('customer.mobile','1234567'), /12345 67/);
   assert.equal(utils.formatField('meter.units_consumed',0),'0 units');
   assert.equal(utils.formatField('meter.previous_reading',0),0);
   const unicode = 'ग्राहकाचे नाव — અજય';
@@ -174,9 +174,45 @@ test('language registry includes the scheduled language set with script variants
   assert.match(languages.byId.hi.nativeName,/हिन्दी/);
   assert.match(languages.byId.mr.nativeName,/मराठी/);
   assert.equal(i18n.getSupportedLanguages().find(item=>item.id==='en').catalogComplete,true);
-  assert.equal(i18n.getSupportedLanguages().find(item=>item.id==='hi').catalogComplete,false);
+  assert.equal(i18n.getSupportedLanguages().find(item=>item.id==='hi').catalogComplete,true);
   assert.equal(i18n.getSupportedLanguages().find(item=>item.id==='as').catalogComplete,false);
-  assert.ok(i18n.getMissingCatalogKeys('hi').length>0);
+  assert.equal(i18n.getMissingCatalogKeys('hi').length,0);
+  assert.equal(i18n.getLocalizedFieldLabel('charges.0.amount','en'),'Charge amount');
+  const diagnostics=i18n.auditCatalogs();
+  assert.equal(diagnostics.length,26);
+  assert.equal(diagnostics.find(item=>item.locale==='en').complete,true);
+  assert.ok(diagnostics.filter(item=>!['en','hi','mr','gu'].includes(item.locale)).every(item=>!item.complete));
+  assert.equal(i18n.getMissingFieldLabelKeys('hi').length,0);
+});
+
+test('English, Hindi, Marathi and Gujarati catalogs cover every UI key and 101 field labels',()=>{
+  const diagnostics=i18n.auditCatalogs();
+  for (const locale of ['en','hi','mr','gu']) {
+    const report=diagnostics.find(item=>item.locale===locale);
+    assert.ok(report,`catalog diagnostic exists for ${locale}`);
+    assert.deepEqual(report.missingCatalogKeys,[],`${locale} has every required UI key`);
+    assert.deepEqual(report.missingFieldLabelKeys,[],`${locale} has every canonical bill field label`);
+    assert.equal(report.placeholderMismatches.length,0,`${locale} preserves interpolation placeholders`);
+    assert.deepEqual(report.untranslatedKeys,[],`${locale} does not silently copy English values`);
+    assert.equal(Object.keys(i18n.getCatalog(locale)).filter(key=>key.startsWith('field.')).length,101);
+  }
+  assert.equal(diagnostics.find(item=>item.locale==='en').translationReviewStatus,'source_catalog');
+  for (const locale of ['hi','mr','gu']) assert.equal(diagnostics.find(item=>item.locale===locale).translationReviewStatus,'needs_native_review');
+  assert.ok(diagnostics.filter(item=>!['en','hi','mr','gu'].includes(item.locale)).every(item=>!item.complete));
+});
+
+test('language search accepts native or English names and selects the language immediately',()=>{
+  const dom=createDashboard();
+  try {
+    const document=dom.window.document, search=document.getElementById('language-search');
+    search.value='Marathi — मराठी';
+    search.dispatchEvent(new dom.window.Event('change'));
+    assert.equal(document.getElementById('language-selector').value,'mr');
+    assert.equal(document.documentElement.lang,'mr-IN');
+    search.value='ગુજરાતી — Gujarati';
+    search.dispatchEvent(new dom.window.Event('change'));
+    assert.equal(document.getElementById('language-selector').value,'gu');
+  } finally { i18n.setLanguage('en'); dom.window.close(); }
 });
 
 test('locale switching persists, updates direction and formats values without mutating extracted data', () => {
@@ -216,6 +252,40 @@ test('language change preserves the active document and selected page without re
     assert.equal(doc.getElementById('result-filename').textContent,'electricity-bill.pdf');
     assert.match(doc.getElementById('viewer-page-label').textContent,/2/);
     assert.equal(new URL(doc.getElementById('document-preview').src).searchParams.get('page'),'2');
+  } finally { i18n.setLanguage('en'); dom.window.close(); }
+});
+
+test('loaded dashboard rerenders catalog UI and evidence across Marathi, Hindi and English',async()=>{
+  const dom=createDashboard();
+  try {
+    await dom.upload(apiFixture);
+    const document=dom.window.document, originalName=document.getElementById('bill-customer').textContent, originalAmount=document.getElementById('payable-amount').textContent, semanticSnapshot=structuredClone(apiFixture.semantic), rawSnapshot=structuredClone(apiFixture.raw_ocr);
+    document.querySelector('[data-field-path="customer.name"]').click();
+    const originalEvidence=document.getElementById('evidence-content').textContent;
+    const pageBefore=new URL(document.getElementById('document-preview').src).searchParams.get('page');
+    i18n.setLanguage('mr');
+    assert.match(document.getElementById('result-heading').textContent,/प्रक्रिया पूर्ण/);
+    assert.match(document.getElementById('semantic-sections').textContent,/आर्थिक तपशील/);
+    assert.match(document.getElementById('additional-data-container').textContent,/अतिरिक्त काढलेली फील्ड/);
+    assert.match(document.getElementById('viewer-page-label').textContent,/पान/);
+    assert.equal(document.getElementById('bill-customer').textContent,originalName);
+    assert.equal(document.getElementById('payable-amount').textContent,i18n.formatLocalizedCurrency(0,'mr'));
+    assert.equal(document.getElementById('evidence-popover').classList.contains('hidden'),false);
+    assert.equal(new URL(document.getElementById('document-preview').src).searchParams.get('page'),pageBefore);
+    assert.match(document.getElementById('evidence-title').textContent,/ग्राहकाचे नाव/);
+    assert.match(document.getElementById('evidence-content').textContent,/source_001/);
+    assert.match(document.getElementById('evidence-content').textContent,/99%/);
+    i18n.setLanguage('hi');
+    assert.equal(document.getElementById('payable-amount').textContent,i18n.formatLocalizedCurrency(0,'hi'));
+    assert.match(document.getElementById('result-heading').textContent,/प्रक्रिया पूरी हुई/);
+    assert.equal(document.getElementById('bill-customer').textContent,originalName);
+    i18n.setLanguage('en');
+    assert.equal(document.getElementById('result-heading').textContent,'Processing complete');
+    assert.equal(document.getElementById('bill-customer').textContent,originalName);
+    assert.equal(document.getElementById('payable-amount').textContent,originalAmount);
+    assert.notEqual(originalEvidence,'');
+    assert.deepEqual(apiFixture.semantic,semanticSnapshot);
+    assert.deepEqual(apiFixture.raw_ocr,rawSnapshot);
   } finally { i18n.setLanguage('en'); dom.window.close(); }
 });
 

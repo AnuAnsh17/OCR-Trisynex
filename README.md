@@ -7,7 +7,7 @@
 [![PyTorch](https://img.shields.io/badge/PyTorch-2.2+-EE4C2C.svg?logo=pytorch&logoColor=white)](https://pytorch.org)
 [![IndicOCR](https://img.shields.io/badge/Model-bodhan--ai%2Findic--ocr-blue.svg)](https://huggingface.co/bodhan-ai/indic-ocr)
 [![License](https://img.shields.io/badge/License-Apache_2.0-green.svg)](LICENSE)
-[![Tests](https://img.shields.io/badge/Tests-17%2F17_Passing-success.svg)]()
+[![Tests](https://img.shields.io/badge/Tests-19%2F19_Passing-success.svg)]()
 
 </div>
 
@@ -199,6 +199,12 @@ python -m unittest discover tests
 python -m unittest tests/test_document_pipeline.py
 python -m unittest tests/test_performance.py
 ```
+
+## 🌐 Language support status
+
+The dashboard offers 26 language and script choices. The initial 296-key catalog milestone (including all 101 field-label keys) is populated for English, Hindi, Marathi, and Gujarati; the three Indic translations are explicitly marked as requiring native-speaker review. The other 22 options remain incomplete and use English fallback. The language selector reports this status. Run `SmartUtilityI18n.auditCatalogs()` in the browser console or the frontend tests to inspect missing strings, field labels, English-identical values, and placeholder mismatches.
+
+Optional local IndicTrans2 integration is separate from static UI localization. It requires a compatible checkpoint already installed on the machine and currently has not been verified with a real checkpoint in this repository. No bill content is sent to a hosted translation service. See [docs/local-translation.md](docs/local-translation.md) for current coverage, local setup, privacy behavior, and known script limitations.
 
 ---
 
