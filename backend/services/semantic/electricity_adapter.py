@@ -10,6 +10,26 @@ from backend.models.semantic import (
     SecurityDepositInfo, EvidenceItem
 )
 
+# Canonical labels are intentionally explicit. Unknown labels remain available
+# through GenericDocument fields for operator review instead of being guessed.
+LOCAL_FIELD_LABELS = {
+    "account.account_number": ["\u0916\u093e\u0924\u093e \u0938\u0902\u0916\u094d\u092f\u093e", "\u0917\u094d\u0930\u093e\u0939\u0915 \u0915\u094d\u0930\u092e\u093e\u0902\u0915", "\u0916\u093e\u0924\u0947 \u0915\u094d\u0930\u092e\u093e\u0902\u0915", "\u0a97\u0acd\u0ab0\u0abe\u0ab9\u0a95 \u0aa8\u0a82\u0aac\u0ab0", "\u0a96\u0abe\u0aa4\u0abe \u0aa8\u0a82\u0aac\u0ab0", "\u0a97\u0acd\u0ab0\u0abe\u0ab9\u0a95 \u0a95\u0acd\u0ab0\u0aae\u0abe\u0a82\u0a95", "\u0997\u09cd\u09f0\u09be\u09b9\u0995 \u09a8\u09ae\u09cd\u09ac\u09f0", "\u098f\u0995\u09be\u0989\u09a3\u09cd\u099f \u09a8\u09ae\u09cd\u09ac\u09f0"],
+    "account.bill_number": ["\u092c\u093f\u0932 \u0938\u0902\u0916\u094d\u092f\u093e", "\u092c\u093f\u0932 \u0915\u094d\u0930\u092e\u093e\u0902\u0915", "\u0aac\u0abf\u0ab2 \u0aa8\u0a82\u0aac\u0ab0", "\u09ac\u09bf\u09b2 \u09a8\u09ae\u09cd\u09ac\u09f0"],
+    "customer.name": ["\u0917\u094d\u0930\u093e\u0939\u0915\u093e\u091a\u0947 \u0928\u093e\u0935", "\u0917\u094d\u0930\u093e\u0939\u0915 \u0915\u093e \u0928\u093e\u092e", "\u0a97\u0acd\u0ab0\u0abe\u0ab9\u0a95\u0aa8\u0ac1\u0a82 \u0aa8\u0abe\u0aae", "\u0a89\u0aaa\u0aad\u0acb\u0a95\u0acd\u0aa4\u0abe\u0aa8\u0ac1\u0a82 \u0aa8\u0abe\u0aae", "\u0997\u09cd\u09f0\u09be\u09b9\u0995\u09f0 \u09a8\u09be\u09ae"],
+    "customer.address": ["\u092a\u0924\u093e", "\u092a\u0924\u094d\u0924\u093e", "\u0ab8\u0ab0\u0aa8\u0abe\u0aae\u0ac1\u0a82", "\u09a0\u09bf\u0995\u09a8\u09be"],
+    "bill.bill_date": ["\u092c\u093f\u0932 \u0924\u093f\u0925\u093f", "\u092c\u093f\u0932 \u0926\u093f\u0928\u093e\u0902\u0915", "\u092c\u093f\u0932\u093e\u091a\u0940 \u0924\u093e\u0930\u0940\u0916", "\u0aac\u0abf\u0ab2 \u0aa4\u0abe\u0ab0\u0ac0\u0a96", "\u09ac\u09bf\u09b2\u09f0 \u09a4\u09be\u09f0\u09bf\u0996"],
+    "bill.due_date": ["\u0926\u0947\u092f \u0924\u093f\u0925\u093f", "\u0926\u0947\u092f \u0926\u093f\u0928\u093e\u0902\u0915", "\u0905\u0902\u0924\u093f\u092e \u0924\u093e\u0930\u0940\u0916", "\u0a9a\u0ac1\u0a95\u0ab5\u0aa3\u0ac0\u0aa8\u0ac0 \u0a9b\u0ac7\u0ab2\u0acd\u0ab2\u0ac0 \u0aa4\u0abe\u0ab0\u0ac0\u0a96", "\u09b6\u09c7\u09b7 \u09a4\u09be\u09f0\u09bf\u0996"],
+    "money.previous_dues": ["\u092a\u0942\u0930\u094d\u0935 \u092c\u0915\u093e\u092f\u093e", "\u092e\u093e\u0917\u0940\u0932 \u0925\u0915\u092c\u093e\u0915\u0940", "\u0aaa\u0abe\u0a9b\u0ab2\u0ac0 \u0aac\u0abe\u0a95\u0ac0", "\u09aa\u09c2\u09f0\u09cd\u09ac\u09f0 \u09ac\u0995\u09c7\u09af\u09bc\u09be"],
+    "money.payable_amount": ["\u0926\u0947\u092f \u0930\u0915\u092e", "\u090f\u0915\u0942\u0923 \u0926\u0947\u092f", "\u0915\u0941\u0932 \u0926\u0947\u092f \u0930\u093e\u0936\u093f", "\u090f\u0915\u0942\u0923 \u0926\u0947\u092f \u0930\u0915\u094d\u0915\u092e", "\u0a95\u0ac1\u0ab2 \u0a9a\u0ac1\u0a95\u0ab5\u0ab5\u0abe\u0aaa\u0abe\u0aa4\u0acd\u0ab0 \u0ab0\u0a95\u0aae", "\u09ae\u09c1\u09a0 \u09a6\u09bf\u09ac\u09b2\u0997\u09c0\u09af\09bc\u09be \u09a7\u09a8"],
+    "meter.units_consumed": ["\u0916\u092a\u0924 \u0907\u0915\u093e\u0908", "\u0935\u093e\u092a\u0930\u0932\u0947\u0932\u0947 \u092f\u0941\u0928\u093f\u091f", "\u0ab5\u0aaa\u0ab0\u0abe\u0ab6 \u0aaf\u0ac1\u0aa8\u0abf\u0a9f", "\u09ac\u09cd\u09af\u09f1\u09b9\u09c3\u09a4 \u098f\u0995\u0995"]
+}
+
+
+def canonical_local_field(label: str) -> Optional[str]:
+    normalized = re.sub(r"\s+", " ", str(label or "")).strip().casefold()
+    matches = [field for field, labels in LOCAL_FIELD_LABELS.items() if any(normalized == candidate.casefold() for candidate in labels)]
+    return matches[0] if len(matches) == 1 else None
+
 
 def clean_num(val: Any) -> Optional[float]:
     if val is None:
@@ -32,17 +52,23 @@ class ElectricityBillAdapter:
         evidence_list: List[EvidenceItem] = []
 
         # Helper for evidence tracking
-        def add_evidence(target_field: str, val: Any, field_obj: Optional[GenericField] = None, table_name: Optional[str] = None, page: Optional[int] = None, source_text: Optional[str] = None, confidence: Optional[float] = None, bbox: Optional[List[float]] = None):
+        def add_evidence(target_field: str, val: Any, field_obj: Optional[GenericField] = None, table_name: Optional[str] = None, page: Optional[int] = None, source_text: Optional[str] = None, confidence: Optional[float] = None, bbox: Optional[List[float]] = None, source_label: Optional[str] = None, canonical_field: Optional[str] = None):
             if val is None or val == "":
                 return
+            source_table = next((table for table in doc.tables if table.table_id == table_name), None)
             ev = EvidenceItem(
                 field=target_field,
                 value=val,
-                page=field_obj.page if field_obj else (page or 1),
+                page=(field_obj.source.source_page_number or field_obj.page) if field_obj else ((source_table.source_page_number if source_table else None) or page or 1),
                 source_table=table_name,
                 source_text=field_obj.source.text if field_obj else (source_text or str(val)),
-                confidence=field_obj.confidence if field_obj else (confidence if confidence is not None else 0.9),
-                bbox=field_obj.source.bbox if field_obj else bbox
+                confidence=field_obj.confidence if field_obj else confidence,
+                bbox=field_obj.source.bbox if field_obj else bbox,
+                source_id=(field_obj.source.source_id if field_obj and field_obj.source.source_id else (source_table.source_id if source_table else None) or next((page.source_id for page in doc.pages if field_obj and page.page_number == field_obj.page), None)),
+                source_label=field_obj.label if field_obj else source_label,
+                canonical_field=canonical_local_field(field_obj.label) if field_obj else canonical_field or target_field,
+                original_value=field_obj.value if field_obj else val,
+                needs_review=bool(field_obj and canonical_local_field(field_obj.label) and (field_obj.confidence is None or field_obj.confidence < 0.7))
             )
             evidence_list.append(ev)
 
@@ -59,6 +85,34 @@ class ElectricityBillAdapter:
         for f_obj in doc.fields:
             lbl = re.sub(r"[^\w\s]", "", f_obj.label.lower()).strip()
             val = str(f_obj.normalized_value if f_obj.normalized_value is not None else f_obj.value).strip().lstrip(": ")
+
+            canonical = canonical_local_field(f_obj.label)
+            if canonical == "account.account_number" and not semantic.account.account_number:
+                semantic.account.account_number = val; semantic.account.consumer_number = val; add_evidence(canonical, val, f_obj); continue
+            if canonical == "account.bill_number" and not semantic.account.bill_number:
+                semantic.account.bill_number = val; add_evidence(canonical, val, f_obj); continue
+            if canonical == "customer.name":
+                if not semantic.customer.name_local: semantic.customer.name_local = val
+                add_evidence("customer.name_local", semantic.customer.name_local, f_obj); continue
+            if canonical == "customer.address":
+                if not semantic.customer.address_local: semantic.customer.address_local = val
+                add_evidence("customer.address_local", semantic.customer.address_local, f_obj); continue
+            if canonical == "bill.bill_date" and not semantic.bill.bill_date:
+                semantic.bill.bill_date = val; add_evidence(canonical, val, f_obj); continue
+            if canonical == "bill.due_date" and not semantic.bill.due_date:
+                semantic.bill.due_date = val; add_evidence(canonical, val, f_obj); continue
+            if canonical == "money.previous_dues":
+                amount = clean_num(val)
+                if amount is not None: semantic.money.previous_dues = amount; semantic.money.arrears = amount; add_evidence(canonical, amount, f_obj)
+                continue
+            if canonical == "money.payable_amount":
+                amount = clean_num(val)
+                if amount is not None: semantic.money.payable_amount = amount; add_evidence(canonical, amount, f_obj)
+                continue
+            if canonical == "meter.units_consumed":
+                amount = clean_num(val)
+                if amount is not None: semantic.meter.units_consumed = amount; add_evidence(canonical, amount, f_obj)
+                continue
 
             if "previous dues" in lbl or "arrear amount" in lbl or "बकाया धनराशि" in lbl:
                 amount = clean_num(val)
@@ -229,15 +283,38 @@ class ElectricityBillAdapter:
                 for index, cell in enumerate(row):
                     label = str(cell).lower()
                     value = str(row[index + 1]).strip().lstrip(": ") if index + 1 < len(row) else ""
+                    local_target = canonical_local_field(cell)
+                    if value and local_target:
+                        numeric = clean_num(value) if local_target.startswith(("money.", "meter.")) else None
+                        if local_target == "account.bill_number" and semantic.account.bill_number is None:
+                            semantic.account.bill_number = value
+                        elif local_target == "account.account_number" and semantic.account.account_number is None:
+                            semantic.account.account_number = value; semantic.account.consumer_number = value
+                        elif local_target == "customer.name":
+                            if not semantic.customer.name_local: semantic.customer.name_local = value
+                        elif local_target == "customer.address":
+                            if not semantic.customer.address_local: semantic.customer.address_local = value
+                        elif local_target == "bill.bill_date" and semantic.bill.bill_date is None:
+                            semantic.bill.bill_date = value
+                        elif local_target == "bill.due_date" and semantic.bill.due_date is None:
+                            semantic.bill.due_date = value
+                        elif local_target == "money.payable_amount" and semantic.money.payable_amount is None:
+                            semantic.money.payable_amount = numeric
+                        elif local_target == "money.previous_dues" and semantic.money.previous_dues is None:
+                            semantic.money.previous_dues = numeric; semantic.money.arrears = numeric
+                        elif local_target == "meter.units_consumed" and semantic.meter.units_consumed is None:
+                            semantic.meter.units_consumed = numeric
+                        target_field = "customer.name_local" if local_target == "customer.name" else "customer.address_local" if local_target == "customer.address" else local_target
+                        add_evidence(target_field, numeric if local_target.startswith(("money.", "meter.")) else value, table_name=table.table_id, page=table.page, source_text=" | ".join(str(item) for item in row), confidence=table.confidence, bbox=table.bbox, source_label=str(cell), canonical_field=local_target)
                     if value and ("bill no" in label or "बिल संख्या" in label) and semantic.account.bill_number is None:
                         semantic.account.bill_number = value
-                        add_evidence("account.bill_number", value, table_name=table.table_id)
+                        add_evidence("account.bill_number", value, table_name=table.table_id, page=table.page, source_text=" | ".join(str(cell) for cell in row), confidence=table.confidence, bbox=table.bbox)
                     if value and ("bill date" in label or "बिल तिथि" in label) and semantic.bill.bill_date is None:
                         semantic.bill.bill_date = value
-                        add_evidence("bill.bill_date", value, table_name=table.table_id)
+                        add_evidence("bill.bill_date", value, table_name=table.table_id, page=table.page, source_text=" | ".join(str(cell) for cell in row), confidence=table.confidence, bbox=table.bbox)
                     if value and ("bill month" in label or "बिल माह" in label) and semantic.bill.bill_month is None:
                         semantic.bill.bill_month = value
-                        add_evidence("bill.bill_month", value, table_name=table.table_id)
+                        add_evidence("bill.bill_month", value, table_name=table.table_id, page=table.page, source_text=" | ".join(str(cell) for cell in row), confidence=table.confidence, bbox=table.bbox)
 
             # Recognize common reading/history/solar structures by row values, independent of table number.
             table_headers = [str(value).casefold() for value in (table.header_rows[-1] if table.header_rows else table.columns)]
@@ -426,7 +503,6 @@ class ElectricityBillAdapter:
 
         # Attach source evidence to every populated semantic leaf when a matching
         # generic field, OCR block, or table row can be identified. Never fabricate a bbox.
-        existing = {item.field for item in evidence_list}
         payload = semantic.model_dump(exclude={"evidence", "candidates"})
         def visit(value, prefix=""):
             if isinstance(value, dict):
@@ -434,19 +510,13 @@ class ElectricityBillAdapter:
                     visit(child, f"{prefix}.{key}" if prefix else key)
             elif isinstance(value, list):
                 for index, child in enumerate(value): visit(child, f"{prefix}.{index}")
-            elif value is not None and value != "" and prefix not in existing:
-                needle = str(value).casefold()
-                field_match = next((f for f in doc.fields if needle in str(f.value).casefold() or needle in str(f.normalized_value).casefold()), None)
+            elif value is not None and value != "" and not any(item.field == prefix for item in evidence_list):
+                field_match = next((f for f in doc.fields if canonical_local_field(f.label) == prefix), None)
                 if field_match:
-                    evidence_list.append(EvidenceItem(field=prefix, value=value, page=field_match.page, source_text=field_match.source.text, confidence=field_match.confidence, bbox=field_match.source.bbox))
-                    existing.add(prefix); return
-                for table in doc.tables:
-                    for row in table.rows:
-                        row_text = " | ".join(str(cell) for cell in row)
-                        if needle and needle in row_text.casefold():
-                            evidence_list.append(EvidenceItem(field=prefix, value=value, page=table.page, source_table=table.title or table.table_id, source_text=row_text, confidence=table.confidence, bbox=table.bbox))
-                            existing.add(prefix); return
+                    evidence_list.append(EvidenceItem(field=prefix, value=value, page=field_match.source.source_page_number or field_match.page, source_text=field_match.source.text, confidence=field_match.confidence, bbox=field_match.source.bbox, source_id=field_match.source.source_id or next((page.source_id for page in doc.pages if page.page_number == field_match.page), None), source_label=field_match.label, original_value=field_match.value, needs_review=field_match.confidence is None or field_match.confidence < 0.7))
         visit(payload)
+        # Localized values retain their source label as source text; confidence
+        # stays exactly as reported by OCR/normalization.
         semantic.evidence = evidence_list
         return semantic
 

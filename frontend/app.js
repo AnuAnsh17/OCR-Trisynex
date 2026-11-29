@@ -1,11 +1,15 @@
-document.addEventListener("DOMContentLoaded", () => {
+(function (root, factory) {
+    const api = factory(root.BillUtils);
+    if (typeof module === "object" && module.exports) module.exports = api;
+    if (root?.document) root.document.addEventListener("DOMContentLoaded", () => api.init(root.document, root));
+})(typeof globalThis !== "undefined" ? globalThis : this, function (utils) {
+    function init(document, window) {
     const byId = id => document.getElementById(id);
     const form = byId("upload-form"), input = byId("pdf-input"), dropZone = byId("drop-zone");
     const filePanel = byId("file-panel"), fileList = byId("selected-files-list"), processButton = byId("process-btn");
     const processingPanel = byId("processing-panel"), errorPanel = byId("error-panel"), results = byId("results-container");
     const picker = byId("document-picker"), pickerWrap = byId("document-picker-wrap");
     let selectedFiles = [], documents = [], activeDoc = null, elapsedTimer = null, startedAt = 0;
-    const uploadedSources = new Map();
 
     const escapeHtml = value => String(value ?? "").replace(/[&<>"']/g, ch => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]);
     const humanize = value => String(value ?? "").replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim().replace(/^./, c => c.toUpperCase());
@@ -18,6 +22,7 @@ document.addEventListener("DOMContentLoaded", () => {
     };
     const fileSize = size => size < 1024 * 1024 ? `${Math.max(1, Math.round(size / 1024))} KB` : `${(size / (1024 * 1024)).toFixed(1)} MB`;
     const fileType = file => (file.name.split(".").pop() || "FILE").toUpperCase();
+    utils = utils || window.BillUtils;
 
     byId("choose-files").addEventListener("click", () => input.click());
     dropZone.addEventListener("click", event => { if (!event.target.closest("button")) input.click(); });
@@ -90,8 +95,6 @@ document.addEventListener("DOMContentLoaded", () => {
         payload.append("group_images", String(byId("group-images").checked));
         payload.append("force_ocr", String(byId("force-ocr")?.checked || false));
         try {
-            uploadedSources.clear();
-            selectedFiles.forEach((file, index) => uploadedSources.set(`source_${String(index + 1).padStart(3, "0")}`, file));
             const response = await fetch("/api/ingest", { method: "POST", body: payload });
             const data = await response.json().catch(() => ({}));
             if (!response.ok) throw new Error(typeof data.detail === "string" ? data.detail : JSON.stringify(data.detail || `Request failed (${response.status})`));
@@ -170,18 +173,15 @@ document.addEventListener("DOMContentLoaded", () => {
         renderOther(normalized, semantic, data.error);
     }
     const displayLabel = key => humanize(key);
-    const formatCurrency = value => {
-        const number = typeof value === "number" ? value : Number(String(value).replace(/[₹,\s]/g, ""));
-        return Number.isFinite(number) ? new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(number) : formatValue(value);
-    };
+    const formatCurrency = value => utils.formatCurrency(value);
     const isMoneyKey = key => /amount|dues|arrears|rebate|payable|surcharge|security_deposit|charges|subsidy|gross|net_payable|rate/i.test(key);
     const hasData = value => !isEmpty(value) && (typeof value !== "object" || Object.keys(value).length > 0);
     function renderBillOverview(semantic, status) {
         const section = byId("bill-overview"), money = semantic.money || {}, provider = semantic.provider || {}, customer = semantic.customer || {}, account = semantic.account || {}, bill = semantic.bill || {}, meter = semantic.meter || {};
-        const amount = money.payable_amount ?? money.payable_by_due_date ?? money.current_bill_amount;
+        const payable = utils.payable(money), amount = payable?.value;
         section.classList.toggle("hidden", !semantic || !Object.keys(semantic).length);
         byId("payable-amount").textContent = amount == null ? "Not detected" : formatCurrency(amount);
-        byId("payable-original").textContent = amount == null ? "No payable amount was returned by the extractor" : `Extracted value: ${formatValue(amount)}`;
+        byId("payable-original").textContent = amount == null ? "No payable amount was returned by the extractor" : `Extracted ${displayLabel(payable.field.split(".").pop())}: ${formatValue(amount)}`;
         byId("bill-provider").textContent = formatValue(provider.name || semantic.domain || "Electricity bill");
         byId("bill-customer").textContent = formatValue(customer.name || customer.name_local || "Customer not detected");
         byId("bill-account").textContent = formatValue(account.account_number || account.consumer_number || account.customer_id || "Account number not detected");
@@ -199,21 +199,24 @@ document.addEventListener("DOMContentLoaded", () => {
             if (groupKey === "charges") return renderDynamicTable(titles[groupKey], value, groupKey);
             if (groupKey === "tariff_slabs" || groupKey === "consumption_history") return renderDynamicTable(titles[groupKey], value, groupKey);
             if (groupKey === "candidates") return `<details class="semantic-panel"><summary>${escapeHtml(titles[groupKey])}<span class="subtle-label">${Object.keys(value).length} candidate fields</span></summary><div class="semantic-panel-body">${Object.entries(value).map(([path, items]) => `<h4>${escapeHtml(displayLabel(path))}</h4>${renderFieldGrid(items.map((item, index) => ({ key:`Candidate ${index+1}`, value:item.value, path, evidence:[item], candidate:true })))}`).join("")}</div></details>`;
-            const entries = Object.entries(value).filter(([key, item]) => !["domain", "evidence", "candidates"].includes(key) && hasData(item));
-            if (!entries.length) return "";
-            const items = entries.map(([key, item]) => ({ key: displayLabel(key), value: item, path: `${groupKey}.${key}`, evidence: evidence.filter(ev => ev.field === `${groupKey}.${key}` || ev.field?.endsWith(`.${key}`)) }));
+            const items = flattenFields(value, groupKey, evidence);
+            if (!items.length) return "";
             return `<details class="semantic-panel" ${["money", "provider", "customer"].includes(groupKey) ? "open" : ""}><summary>${escapeHtml(titles[groupKey])}<span class="subtle-label">${entries.length} fields</span></summary><div class="semantic-panel-body">${renderFieldGrid(items)}</div></details>`;
         }).join("");
-        root.querySelectorAll("[data-field-path]").forEach(button => button.addEventListener("click", () => showEvidence(button.dataset.fieldPath, button.dataset.evidenceIndex)));
+        root.querySelectorAll("[data-field-path]").forEach(button => button.addEventListener("click", () => showEvidence(button.dataset.fieldPath, button.dataset.evidence)));
+    }
+    function flattenFields(value, prefix, evidence) {
+        return utils.flattenFields(value,prefix,evidence).map(field=>({...field,key:displayLabel(field.path.split(".").pop())}));
     }
     function renderFieldGrid(items) {
         return `<div class="semantic-grid">${items.map(item => {
             const evidence = item.evidence || [], path = item.path || "";
             const value = item.value;
-            const shown = typeof value === "number" && isMoneyKey(path) ? formatCurrency(value) : formatValue(value);
-            const status = item.candidate ? "Needs review" : evidence.length ? (evidence.some(entry => entry.confidence != null) ? "Evidence linked · confidence supplied" : "Evidence linked · confidence unavailable") : "Evidence not returned";
+            const shown = utils.formatField(path, value);
+            const confidence = evidence.map(entry => entry.confidence).filter(conf => conf !== null && conf !== undefined);
+            const status = item.candidate || evidence.some(entry=>entry.needs_review) ? "Needs review" : confidence.length ? `OCR confidence: ${confidence.map(conf => `${Math.round(conf * 100)}%`).join(", ")}` : evidence.length ? "Evidence linked · confidence unavailable" : "Evidence not returned";
             const encodedEvidence = encodeURIComponent(JSON.stringify(evidence));
-            return `<button type="button" class="semantic-field ${item.candidate ? "needs-review" : ""}" data-field-path="${escapeHtml(path)}" data-evidence="${escapeHtml(encodedEvidence)}"><span>${escapeHtml(item.key)}<i>${escapeHtml(status)}</i></span><strong>${escapeHtml(shown)}</strong>${evidence[0]?.source_text ? `<small lang="und">${escapeHtml(evidence[0].source_text)}</small>` : ""}</button>`;
+            return `<button type="button" class="semantic-field ${item.candidate || evidence.some(entry=>entry.needs_review) ? "needs-review" : ""}" data-field-path="${escapeHtml(path)}" data-evidence="${escapeHtml(encodedEvidence)}"><span>${escapeHtml(item.key)}<i>${escapeHtml(status)}</i></span><strong>${escapeHtml(shown)}</strong>${evidence[0]?.source_label ? `<small>${escapeHtml(evidence[0].source_label)} · Original OCR label</small>` : ""}${evidence[0]?.source_text ? `<small lang="und">${escapeHtml(evidence[0].source_text)}</small>` : ""}</button>`;
         }).join("")}</div>`;
     }
     function renderDynamicTable(title, rows, key) {
@@ -284,21 +287,31 @@ document.addEventListener("DOMContentLoaded", () => {
     }
     function renderOther(normalized, semantic, processingError) {
         const sections = normalized.sections || [], fields = normalized.fields || [], visuals = normalized.visual_elements || [];
-        const doc = normalized.document || {};
-        const additional = [doc.additional_fields, doc.additional_sections, doc.additional_elements].filter(value => value && (Array.isArray(value) ? value.length : Object.keys(value).length));
-        const hasOther = sections.length || fields.length || visuals.length || additional.length || processingError;
+        const dedupe = (items, primary, id) => { const known=new Set((primary||[]).map(item=>item?.[id]).filter(Boolean)); return (items||[]).filter(item=>!item?.[id]||!known.has(item[id])); };
+        const addFields=dedupe(normalized.additional_fields,fields,"field_id"), addTables=dedupe(normalized.additional_tables,normalized.tables,"table_id"), addSections=dedupe(normalized.additional_sections,sections,"section_id"), addElements=dedupe(normalized.additional_elements,visuals,"element_id");
+        const unmapped=normalized.unmapped_blocks||[], pageTexts=(normalized.pages||[]).filter(page=>page.full_text);
+        const additionalCount=addFields.length+addTables.length+addSections.length+addElements.length+unmapped.length+pageTexts.length;
+        const hasOther = sections.length || fields.length || visuals.length || additionalCount || processingError;
         byId("other-section").classList.toggle("hidden", !hasOther);
-        byId("other-count").textContent = `${sections.length + fields.length + visuals.length + additional.length}`;
+        byId("other-count").textContent = `${sections.length + fields.length + visuals.length + additionalCount}`;
         byId("generic-sections-container").innerHTML = sections.length ? `<h4>Detected sections</h4>${sections.map(section => `<details class="other-disclosure"><summary>${escapeHtml(section.title || "Section")} <small>${escapeHtml([section.page && `Page ${section.page}`, section.type].filter(Boolean).join(" · "))}</small></summary><pre>${escapeHtml(section.content || "")}</pre></details>`).join("")}` : "";
-        byId("generic-fields-container").innerHTML = fields.length ? `<h4>Additional fields</h4><div class="table-scroll"><table class="generic-doc-table"><thead><tr><th>Field</th><th>Value</th><th>Page</th></tr></thead><tbody>${fields.map(field => `<tr><td>${escapeHtml(field.label || field.field_id || "Field")}</td><td>${escapeHtml(formatValue(field.value))}</td><td>${escapeHtml(field.page || "")}</td></tr>`).join("")}</tbody></table></div>` : "";
+        byId("generic-fields-container").innerHTML = fields.length ? `<h4>Detected fields</h4>${renderGenericFields(fields)}` : "";
         byId("generic-visuals-container").innerHTML = visuals.length ? `<h4>Detected elements</h4>${visuals.map(visual => `<details class="other-disclosure"><summary>${escapeHtml(humanize(visual.type || "Element"))} <small>Page ${escapeHtml(visual.page || "—")}</small></summary><pre>${escapeHtml(JSON.stringify(visual, null, 2))}</pre></details>`).join("")}` : "";
-        byId("additional-data-container").innerHTML = `${processingError ? `<div class="error-inline"><strong>Processing error</strong><p>${escapeHtml(processingError)}</p></div>` : ""}${additional.map((value, index) => `<details class="other-disclosure"><summary>${escapeHtml(["Additional fields", "Additional sections", "Additional elements"][index])}</summary><pre>${escapeHtml(JSON.stringify(value, null, 2))}</pre></details>`).join("")}`;
+        byId("additional-data-container").innerHTML = `${processingError ? `<div class="error-inline"><strong>Processing error</strong><p>${escapeHtml(processingError)}</p></div>` : ""}${addFields.length ? `<h4>Additional extracted fields</h4>${renderGenericFields(addFields)}` : ""}${addTables.length ? `<h4>Additional tables</h4>${renderTablesMarkup(addTables)}` : ""}${addSections.length ? `<h4>Additional sections</h4>${addSections.map(section => `<details class="other-disclosure"><summary>${escapeHtml(section.title || "Section")} · Page ${escapeHtml(section.page || "—")}</summary><pre>${escapeHtml(section.content || "")}</pre></details>`).join("")}` : ""}${addElements.length ? `<h4>Additional visual elements</h4>${addElements.map(element => `<details class="other-disclosure"><summary>${escapeHtml(humanize(element.type || "Element"))} · Page ${escapeHtml(element.page || "—")}</summary><pre>${escapeHtml(JSON.stringify(element, null, 2))}</pre></details>`).join("")}` : ""}${unmapped.length ? `<h4>Unmapped OCR blocks</h4>${unmapped.map((block,index)=>`<details class="other-disclosure"><summary>Block ${index+1} · Page ${escapeHtml(block.page || "—")}</summary><pre>${escapeHtml(JSON.stringify(block,null,2))}</pre></details>`).join("")}` : ""}${pageTexts.length ? `<h4>Full page OCR text</h4>${pageTexts.map(page=>`<details class="other-disclosure"><summary>Page ${escapeHtml(page.page_number)} · ${escapeHtml(page.source_filename||page.source_id||"")}</summary><pre>${escapeHtml(page.full_text)}</pre></details>`).join("")}` : ""}`;
+    }
+    function renderGenericFields(fields) {
+        return `<div class="table-scroll"><table class="generic-doc-table"><thead><tr><th>Original label</th><th>Value</th><th>Page</th><th>OCR confidence</th><th>Mapping</th></tr></thead><tbody>${fields.map(field => { const mapped=activeDoc?.semantic?.evidence?.find(item=>item.source_label===field.label); const local=/[\u0900-\u0D7F]/u.test(String(field.label||"")); const mapping=mapped ? displayLabel(mapped.canonical_field || mapped.field) : local ? "Needs review · original local label" : "Unmapped"; return `<tr><td lang="und">${escapeHtml(field.label || field.field_id || "Field")}</td><td>${escapeHtml(formatValue(field.value))}</td><td>${escapeHtml(field.page || "")}</td><td>${field.confidence == null ? "Not reported" : escapeHtml(`${Math.round(field.confidence*100)}%`)}</td><td>${escapeHtml(mapping)}</td></tr>`; }).join("")}</tbody></table></div>`;
+    }
+    function renderTablesMarkup(tables) {
+        return tables.map((table, index) => {
+            const columns = table.columns || table.headers || [], rows = table.rows || [];
+            return `<details class="other-disclosure"><summary>${escapeHtml(table.title || `Table ${index+1}`)} · Page ${escapeHtml(table.page || "—")}</summary><div class="table-scroll"><table class="generic-doc-table">${columns.length ? `<thead><tr>${columns.map(column => `<th>${escapeHtml(formatValue(column))}</th>`).join("")}</tr></thead>` : ""}<tbody>${rows.map(row => `<tr>${(Array.isArray(row)?row:[row]).map(cell=>`<td>${escapeHtml(formatValue(cell))}</td>`).join("")}</tr>`).join("")}</tbody></table></div></details>`;
+        }).join("");
     }
 
     function findEvidence(path) {
         const list = activeDoc?.semantic?.evidence || [];
-        const leaf = path.split(".").pop();
-        return list.filter(item => item.field === path || item.field?.split(".").pop() === leaf);
+        return utils.getEvidence(list, path);
     }
     function showEvidence(path, encoded = "") {
         let matches = [];
@@ -306,9 +319,9 @@ document.addEventListener("DOMContentLoaded", () => {
         const backdrop = byId("popover-backdrop"), popover = byId("evidence-popover");
         byId("evidence-title").textContent = humanize(path.split(".").slice(-1)[0]);
         byId("evidence-content").innerHTML = matches.length ? matches.map(item => `<dl class="evidence-list">${[
-            ["Source", item.page ? `Page ${item.page}` : "Not reported"], ["Table", item.source_table || item.table || "Not reported"], ["OCR text", item.source_text || item.text || "Not reported"], ["Confidence", item.confidence == null ? "Not reported" : `${Math.round(item.confidence * 100)}%`], ["Value", formatValue(item.value)], ["Bounding box", item.bbox ? JSON.stringify(item.bbox) : "Not reported"]
+            ["Canonical field", item.field || path], ["Original label", item.source_label || "Not provided"], ["Source", item.page ? `Page ${item.page}${item.source_id ? ` · ${item.source_id}` : ""}` : "Not reported"], ["Table", item.source_table || item.table || "Not reported"], ["OCR text", item.source_text || item.text || "Not reported"], ["OCR confidence", item.confidence == null ? "Not reported" : `${Math.round(item.confidence * 100)}%`], ["Review state", item.needs_review ? "Needs review" : "Not assessed"], ["Extracted value", formatValue(item.original_value ?? item.value)], ["Normalized value", formatValue(item.value)], ["Bounding box", item.bbox ? JSON.stringify(item.bbox) : "Not reported"]
         ].map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("")}</dl>`).join("") : `<p class="subtle-label">The API did not return source evidence for this field.</p>`;
-        if (matches[0]?.page) setViewerPage(matches[0].page, matches[0].bbox);
+        if (matches[0]?.page) setViewerPage(matches[0].page, matches[0].bbox, matches[0]);
         backdrop.classList.remove("hidden"); popover.classList.remove("hidden");
     }
     function closeEvidence() { byId("evidence-popover").classList.add("hidden"); byId("popover-backdrop").classList.add("hidden"); }
@@ -316,11 +329,15 @@ document.addEventListener("DOMContentLoaded", () => {
     byId("popover-backdrop").addEventListener("click", closeEvidence);
     document.addEventListener("keydown", event => { if (event.key === "Escape") closeEvidence(); });
 
-    let viewerPages = [], viewerPageIndex = 0, viewerScale = 1, previewUrls = [];
+    let viewerPages = [], viewerPageIndex = 0, viewerScale = 1, evidenceBox = null;
     function renderDocumentViewer(data) {
         const section = byId("document-viewer-section"), pages = data.document?.pages || [], sources = data.raw_ocr?.sources || [];
-        viewerPages = pages.map((page, index) => ({ ...page, order: page.page_order || index + 1, source_id: page.source_id || sources[0]?.source_id }));
-        if (!viewerPages.length) viewerPages = (data.raw_ocr?.pages || []).map((page, index) => ({ page_number:index+1, page_order:index+1, source_id:page.source_id || sources[0]?.source_id, width:page.width, height:page.height }));
+        const rawPages = data.raw_ocr?.pages || [];
+        viewerPages = pages.map((page, index) => {
+            const rawPage = rawPages.find(candidate => candidate.source_id === page.source_id && candidate.page_number === page.page_number) || rawPages[index] || {};
+            return { ...page, page_number:page.page_number ?? rawPage.page_number ?? index+1, order: page.page_order || index + 1, source_id: page.source_id || rawPage.source_id || sources[0]?.source_id, width: page.width || rawPage.result?.width || rawPage.width, height: page.height || rawPage.result?.height || rawPage.height };
+        });
+        if (!viewerPages.length) viewerPages = rawPages.map((page, index) => ({ page_number:page.page_number || index+1, page_order:page.page_order || index+1, source_id:page.source_id || sources[0]?.source_id, width:page.result?.width || page.width, height:page.result?.height || page.height }));
         section.classList.toggle("hidden", !viewerPages.length && !sources.length);
         if (!viewerPages.length) return;
         viewerPageIndex = 0;
@@ -333,48 +350,38 @@ document.addEventListener("DOMContentLoaded", () => {
         const page = viewerPages[viewerPageIndex]; if (!page) return;
         byId("viewer-page-label").textContent = `Page ${viewerPageIndex+1} of ${viewerPages.length}`;
         byId("viewer-prev").disabled = viewerPageIndex === 0; byId("viewer-next").disabled = viewerPageIndex === viewerPages.length-1;
-        const image = byId("document-preview"), pdfFrame = byId("document-pdf-preview"), sourceId = page.source_id || activeDoc?.raw_ocr?.sources?.[0]?.source_id, file = uploadedSources.get(sourceId);
-        image.hidden = true; pdfFrame.classList.add("hidden");
-        const fallback = page.image_path ? `/${page.image_path.replace(/^\\+/, "").replaceAll("\\", "/")}` : "";
-        if (file) {
-            if (/\.pdf$/i.test(file.name)) {
-                const prior = pdfFrame.dataset.objectUrl;
-                if (prior) URL.revokeObjectURL(prior);
-                const url = URL.createObjectURL(file); pdfFrame.dataset.objectUrl = url;
-                pdfFrame.src = `${url}#page=${Number(page.page_number || page.order || viewerPageIndex + 1)}&zoom=${Math.round(viewerScale * 100)}`;
-                pdfFrame.classList.remove("hidden");
-                byId("viewer-empty").classList.add("hidden");
-            } else {
-                const prior = image.dataset.objectUrl;
-                if (prior) URL.revokeObjectURL(prior);
-                const url = URL.createObjectURL(file); image.dataset.objectUrl = url; image.src = url; image.hidden = false;
-            }
-        } else if (fallback) { image.src = fallback; image.hidden = false; }
-        else {
-            image.hidden = true;
-            byId("viewer-empty").textContent = "The original source preview is not available in this session.";
-            byId("viewer-empty").classList.remove("hidden");
-        }
-        image.onload = () => byId("viewer-empty").classList.add("hidden");
+        const image = byId("document-preview"), sourceId = page.source_id || activeDoc?.raw_ocr?.sources?.[0]?.source_id;
+        const previewUrl = `/api/documents/${encodeURIComponent(activeDoc.document_id)}/preview?source_id=${encodeURIComponent(sourceId)}&page=${encodeURIComponent(page.page_number || page.order || viewerPageIndex+1)}`;
+        image.hidden = false;
+        if (image.dataset.previewUrl !== previewUrl) { image.dataset.previewUrl = previewUrl; image.src = previewUrl; }
+        image.onerror = () => { byId("viewer-empty").textContent = "The source page preview could not be rendered."; byId("viewer-empty").classList.remove("hidden"); };
+        image.onload = () => { byId("viewer-empty").classList.add("hidden"); if(evidenceBox)positionEvidence(evidenceBox); };
         image.style.transform = `scale(${viewerScale})`;
-        byId("bbox-highlight").classList.add("hidden");
+        if (evidenceBox) requestAnimationFrame(() => positionEvidence(evidenceBox));
+        else byId("bbox-highlight").classList.add("hidden");
     }
-    function setViewerPage(pageNumber, bbox) {
-        const index = viewerPages.findIndex(page => Number(page.page_number) === Number(pageNumber) || Number(page.page_order) === Number(pageNumber));
+    function setViewerPage(pageNumber, bbox, evidence = {}) {
+        const exact = viewerPages.findIndex(page => Number(page.page_number) === Number(pageNumber) && (!evidence.source_id || page.source_id === evidence.source_id));
+        const index = exact >= 0 ? exact : viewerPages.findIndex(page => Number(page.page_order) === Number(pageNumber));
         if (index >= 0) { viewerPageIndex = index; renderViewerPage(); }
-        if (!bbox || bbox.length < 4) return;
-        const page = viewerPages[viewerPageIndex], image = byId("document-preview"), highlight = byId("bbox-highlight");
-        if (byId("document-pdf-preview").classList.contains("hidden")) {
-        const place = () => {
-            const bounds = image.getBoundingClientRect(), frame = byId("viewer-frame").getBoundingClientRect();
-            const [x0,y0,x1,y1] = bbox.map(Number), naturalW = image.naturalWidth || page?.width, naturalH = image.naturalHeight || page?.height;
-            if (!naturalW || !naturalH || bounds.width <= 0) return;
-            const sx = bounds.width / naturalW, sy = bounds.height / naturalH;
-            highlight.style.left = `${bounds.left-frame.left + x0*sx}px`; highlight.style.top = `${bounds.top-frame.top + y0*sy}px`;
-            highlight.style.width = `${Math.max(4,(x1-x0)*sx)}px`; highlight.style.height = `${Math.max(4,(y1-y0)*sy)}px`; highlight.classList.remove("hidden");
-        };
-        image.complete ? place() : image.addEventListener("load", place, { once:true });
-        }
+        evidenceBox = bbox ? { bbox, pageIndex: viewerPageIndex } : null;
+        if (!evidenceBox) { byId("bbox-highlight").classList.add("hidden"); return; }
+        requestAnimationFrame(() => positionEvidence(evidenceBox));
+    }
+    function positionEvidence(evidence) {
+        if (!evidence || evidence.pageIndex !== viewerPageIndex) return;
+        const frame = byId("viewer-frame"), image = byId("document-preview"), highlight = byId("bbox-highlight");
+        let contentRect, sourceWidth, sourceHeight;
+        if (!image.hidden && image.complete) {
+            const frameRect=frame.getBoundingClientRect(), imageRect=image.getBoundingClientRect(), naturalW=image.naturalWidth, naturalH=image.naturalHeight;
+            const containScale=Math.min(imageRect.width/naturalW,imageRect.height/naturalH);
+            const width=naturalW*containScale,height=naturalH*containScale;
+            contentRect={left:imageRect.left+(imageRect.width-width)/2,top:imageRect.top+(imageRect.height-height)/2,width,height};
+            const page=viewerPages[viewerPageIndex]; sourceWidth=page?.width||naturalW; sourceHeight=page?.height||naturalH;
+        } else return;
+        const mapped=utils.mapBBox(evidence.bbox,sourceWidth,sourceHeight,contentRect,frame.getBoundingClientRect());
+        if(!mapped)return;
+        highlight.style.left=`${mapped.left+frame.scrollLeft}px`; highlight.style.top=`${mapped.top+frame.scrollTop}px`; highlight.style.width=`${mapped.width}px`; highlight.style.height=`${mapped.height}px`; highlight.classList.remove("hidden");
     }
     byId("viewer-prev").addEventListener("click", () => { viewerPageIndex=Math.max(0,viewerPageIndex-1); renderViewerPage(); });
     byId("viewer-next").addEventListener("click", () => { viewerPageIndex=Math.min(viewerPages.length-1,viewerPageIndex+1); renderViewerPage(); });
@@ -396,4 +403,6 @@ document.addEventListener("DOMContentLoaded", () => {
         link.href = url; link.download = `${activeDoc.document_id || "smart-utility-document"}.json`; link.click();
         URL.revokeObjectURL(url);
     }
+    }
+    return { init, getEvidence: utils.getEvidence, payable: utils.payable, formatCurrency: utils.formatCurrency, formatField: utils.formatField, mapBBox: utils.mapBBox, flattenSemanticFields:utils.flattenFields };
 });

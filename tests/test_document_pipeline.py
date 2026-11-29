@@ -10,7 +10,7 @@ from PIL import Image
 from backend.services.classifier import classify_document_type
 from backend.services.generic_builder import GenericDocumentBuilder
 from backend.services.ocr_service import prepare_sources, process_page_images
-from backend.services.semantic.electricity_adapter import ElectricityBillAdapter
+from backend.services.semantic.electricity_adapter import ElectricityBillAdapter, canonical_local_field
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "data" / "ocr_results" / "3f5ec0f9174d" / "indicocr_raw.json"
@@ -48,6 +48,28 @@ class PagePipelineTests(unittest.TestCase):
 
 
 class GenericAndSemanticTests(unittest.TestCase):
+    def test_explicit_local_label_mappings_are_unicode_and_canonical(self):
+        self.assertEqual(canonical_local_field("ग्राहकाचे नाव"), "customer.name")
+        self.assertEqual(canonical_local_field("ગ્રાહકનું નામ"), "customer.name")
+        self.assertEqual(canonical_local_field("গ্ৰাহকৰ নাম"), "customer.name")
+        self.assertEqual(canonical_local_field("અજ્ઞાત OCR લેબલ"), None)
+
+    def test_local_customer_label_preserves_value_and_exact_evidence_path(self):
+        raw = {"pages":[{"page_number":1,"source_id":"source_002","source_page_number":1,"result":{"width":600,"height":800,"blocks":[{"label":"Text","type":"Text","conf":0.82,"bbox_xyxy":[10,10,200,50],"text":"Electricity Bill\nગ્રાહકનું નામ: અજય"}]}}]}
+        document = GenericDocumentBuilder().build("localized", "localized.png", raw)
+        semantic = ElectricityBillAdapter().adapt(document)
+        self.assertEqual(semantic.customer.name_local, "અજય")
+        evidence = next(item for item in semantic.evidence if item.field == "customer.name_local")
+        self.assertEqual(evidence.source_label, "ગ્રાહકનું નામ")
+        self.assertEqual(evidence.canonical_field, "customer.name")
+        self.assertEqual(evidence.source_id, "source_002")
+        self.assertEqual(evidence.confidence, 0.82)
+
+    def test_missing_ocr_confidence_remains_unreported(self):
+        raw = {"pages":[{"page_number":1,"result":{"blocks":[{"label":"Label","type":"Text","text":"value"}]}}]}
+        doc = GenericDocumentBuilder().build("confidence", "confidence.png", raw)
+        self.assertIsNone(doc.sections[0].confidence)
+
     @classmethod
     def setUpClass(cls):
         cls.raw = json.loads(FIXTURE.read_text(encoding="utf-8"))
@@ -105,6 +127,52 @@ class GenericAndSemanticTests(unittest.TestCase):
 
 
 class BatchApiTests(unittest.TestCase):
+    def test_original_pdf_and_image_preview_endpoint_renders_page_pngs(self):
+        from backend.main import DOCUMENTS_DIR
+        import fitz
+        import shutil
+        import uuid
+        doc_id = f"preview-test-{uuid.uuid4().hex[:8]}"
+        source_dir = DOCUMENTS_DIR / doc_id / "source"
+        source_dir.mkdir(parents=True)
+        pdf_path = source_dir / "source_001__sample.pdf"
+        pdf = fitz.open()
+        pdf.new_page(width=300, height=400)
+        pdf.new_page(width=300, height=400)
+        pdf.save(pdf_path)
+        image_path = source_dir / "source_002__sample.jpg"
+        Image.new("RGB", (40, 60), "white").save(image_path)
+        try:
+            pdf_response = self.client.get(f"/api/documents/{doc_id}/preview", params={"source_id":"source_001", "page":2})
+            image_response = self.client.get(f"/api/documents/{doc_id}/preview", params={"source_id":"source_002"})
+            self.assertEqual(pdf_response.status_code, 200)
+            self.assertEqual(image_response.status_code, 200)
+            self.assertEqual(pdf_response.headers["content-type"], "image/png")
+            self.assertEqual(image_response.headers["content-type"], "image/png")
+            self.assertTrue(pdf_response.content.startswith(b"\x89PNG"))
+            self.assertTrue(image_response.content.startswith(b"\x89PNG"))
+            self.assertEqual(self.client.get(f"/api/documents/{doc_id}/preview", params={"source_id":"source_001", "page":3}).status_code, 404)
+        finally:
+            pdf.close()
+            shutil.rmtree(DOCUMENTS_DIR / doc_id, ignore_errors=True)
+
+    def test_source_endpoint_can_select_a_requested_grouped_source(self):
+        from backend.main import DOCUMENTS_DIR
+        import shutil
+        import uuid
+        doc_id = f"source-test-{uuid.uuid4().hex[:8]}"
+        source_dir = DOCUMENTS_DIR / doc_id / "source"
+        source_dir.mkdir(parents=True)
+        try:
+            (source_dir / "source_001__first.png").write_bytes(b"first")
+            (source_dir / "source_002__second.png").write_bytes(b"second")
+            response = self.client.get(f"/api/documents/{doc_id}/source", params={"source_id":"source_002"})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.content, b"second")
+            self.assertEqual(self.client.get(f"/api/documents/{doc_id}/source", params={"source_id":"missing"}).status_code, 404)
+        finally:
+            shutil.rmtree(DOCUMENTS_DIR / doc_id, ignore_errors=True)
+
     def setUp(self):
         from backend import main
         self.main = main

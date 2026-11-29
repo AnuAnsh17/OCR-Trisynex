@@ -11,7 +11,7 @@ from backend.models.generic import (
 from backend.services.classifier import classify_document_type
 
 
-def parse_html_table(table_html: str, page_num: int, table_idx: int, conf: float, bbox: List[float]) -> Tuple[GenericTable, List[GenericField]]:
+def parse_html_table(table_html: str, page_num: int, table_idx: int, conf: float, bbox: List[float], source_id: Optional[str] = None, source_page_number: Optional[int] = None) -> Tuple[GenericTable, List[GenericField]]:
     soup = BeautifulSoup(table_html, "html.parser")
     table_id = f"table_p{page_num}_{table_idx}"
     
@@ -63,7 +63,7 @@ def parse_html_table(table_html: str, page_num: int, table_idx: int, conf: float
                 if re.search(r"[A-Za-z\u0900-\u097F]", line) and not re.fullmatch(r"[\d,]+(?:\.\d+)?", line):
                     active_label = line
                 elif active_label and re.fullmatch(r"[\d,]+(?:\.\d+)?", line):
-                    fields.append(GenericField(field_id=f"field_p{page_num}_t{table_idx}_r{tr_idx}_{len(fields)}", label=active_label, value=line, normalized_value=line, page=page_num, confidence=conf, source=GenericSourceInfo(text=f"{active_label}: {line}", page=page_num, confidence=conf, bbox=bbox)))
+                    fields.append(GenericField(field_id=f"field_p{page_num}_t{table_idx}_r{tr_idx}_{len(fields)}", label=active_label, value=line, normalized_value=line, page=page_num, confidence=conf, source=GenericSourceInfo(text=f"{active_label}: {line}", page=page_num, confidence=conf, bbox=bbox, source_id=source_id, source_page_number=source_page_number)))
                     active_label = None
         
         # Expand merged body cells into a rectangular view for the generic renderer.
@@ -101,7 +101,7 @@ def parse_html_table(table_html: str, page_num: int, table_idx: int, conf: float
                         normalized_value=val.strip(": "),
                         page=page_num,
                         confidence=conf,
-                        source=GenericSourceInfo(text=f"{label} : {val}", page=page_num, confidence=conf, bbox=bbox)
+                        source=GenericSourceInfo(text=f"{label} : {val}", page=page_num, confidence=conf, bbox=bbox, source_id=source_id, source_page_number=source_page_number)
                     ))
                     
     # Flatten column list for generic representation
@@ -130,9 +130,11 @@ def parse_html_table(table_html: str, page_num: int, table_idx: int, conf: float
         confidence=conf,
         bbox=bbox,
         raw_html=table_html,
-        raw_table=table_html
-        ,cells=structured_cells,
-        header_rows=headers
+        raw_table=table_html,
+        cells=structured_cells,
+        header_rows=headers,
+        source_id=source_id,
+        source_page_number=source_page_number
     )
     
     return gen_table, fields
@@ -167,6 +169,10 @@ class GenericDocumentBuilder:
                 blocks = [{"label": "OCRFailure", "type": "Error", "text": page_item.get("error", "OCR failed"), "order": 0, "bbox_xyxy": None, "conf": None}]
             width = result.get("width")
             height = result.get("height")
+            # For a single multi-page PDF, page_number is the PDF page number.
+            # Grouped image uploads have one page per source and use the
+            # sequence number as their viewer page number.
+            display_page_number = page_item.get("source_page_number", page_item.get("page_number", page_num))
 
             page_text_parts = []
             page_tables: List[GenericTable] = []
@@ -182,7 +188,7 @@ class GenericDocumentBuilder:
                 label = block.get("label", "")
                 b_type = block.get("type", "")
                 text = block.get("text", "")
-                conf = block.get("conf", 0.0)
+                conf = block.get("conf")
                 bbox = block.get("bbox_xyxy", [])
 
                 if text:
@@ -198,7 +204,7 @@ class GenericDocumentBuilder:
                 # Process Tables
                 if "<table" in text.lower() or b_type == "Table" or label == "Table":
                     if "<table" in text.lower():
-                        g_table, g_fields = parse_html_table(text, page_num, table_counter, conf, bbox)
+                        g_table, g_fields = parse_html_table(text, page_num, table_counter, conf, bbox, page_item.get("source_id"), page_item.get("page_number"))
                         page_tables.append(g_table)
                         all_doc_tables.append(g_table)
                         page_fields.extend(g_fields)
@@ -210,7 +216,7 @@ class GenericDocumentBuilder:
                         raw_rows = block.get("rows") or block.get("cells")
                         if isinstance(raw_rows, list):
                             table_rows = [row if isinstance(row, list) else [row] for row in raw_rows]
-                            table = GenericTable(table_id=f"table_p{page_num}_{table_counter}", title=label or f"Table {table_counter}", rows=table_rows, page=page_num, confidence=conf, bbox=bbox)
+                            table = GenericTable(table_id=f"table_p{page_num}_{table_counter}", title=label or f"Table {table_counter}", rows=table_rows, page=page_num, source_id=page_item.get("source_id"), source_page_number=page_item.get("page_number"), confidence=conf, bbox=bbox)
                             page_tables.append(table)
                             all_doc_tables.append(table)
                             table_counter += 1
@@ -270,13 +276,13 @@ class GenericDocumentBuilder:
                                         normalized_value=v_str,
                                         page=page_num,
                                         confidence=conf,
-                                        source=GenericSourceInfo(text=line, page=page_num, confidence=conf, bbox=bbox)
+                                        source=GenericSourceInfo(text=line, page=page_num, confidence=conf, bbox=bbox, source_id=page_item.get("source_id"), source_page_number=page_item.get("page_number"))
                                     )
                                     page_fields.append(g_field)
                                     all_doc_fields.append(g_field)
 
             page_obj = PageData(
-                page_number=page_num,
+                page_number=display_page_number,
                 page_order=page_item.get("page_order", page_num),
                 source_id=page_item.get("source_id"),
                 source_filename=page_item.get("source_filename"),

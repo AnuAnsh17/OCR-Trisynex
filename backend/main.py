@@ -4,13 +4,19 @@ import json
 import uuid
 import shutil
 import logging
+from io import BytesIO
 from typing import List, Any, Optional
 from pathlib import Path
-from fastapi import FastAPI, File, UploadFile, HTTPException, Form
+from fastapi import FastAPI, File, UploadFile, HTTPException, Form, Query
 from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 import torch
+try:
+    import pymupdf as fitz
+except ImportError:
+    import fitz
+from PIL import Image, ImageOps
 
 from backend.services.ocr_service import prepare_sources, process_page_images, get_indic_ocr_parser
 from backend.services.generic_builder import GenericDocumentBuilder
@@ -212,7 +218,7 @@ def get_validation_document(document_id: str):
 
 
 @app.get("/api/documents/{document_id}/source")
-def get_source_pdf(document_id: str):
+def get_source_pdf(document_id: str, source_id: Optional[str] = Query(None)):
     source_dir = DOCUMENTS_DIR / document_id / "source"
     source_files = sorted(path for path in source_dir.glob("source_*") if path.is_file()) if source_dir.exists() else []
     legacy_source = source_dir / "original.pdf"
@@ -220,8 +226,45 @@ def get_source_pdf(document_id: str):
         source_files = [legacy_source]
     if not source_files:
         raise HTTPException(status_code=404, detail="Source file not found.")
-    path = source_files[0]
+    path = next((candidate for candidate in source_files if source_id and candidate.name.startswith(f"{source_id}__")), None) if source_id else None
+    if source_id and path is None:
+        raise HTTPException(status_code=404, detail="Requested source file not found.")
+    path = path or source_files[0]
     return FileResponse(path, filename=path.name)
+
+
+@app.get("/api/documents/{document_id}/preview")
+def get_source_preview(document_id: str, source_id: str = Query(...), page: int = Query(1, ge=1), dpi: int = Query(150, ge=72, le=300)):
+    if not source_id.startswith("source_") or not source_id[7:].isdigit():
+        raise HTTPException(status_code=400, detail="Invalid source identifier.")
+    source_dir = DOCUMENTS_DIR / document_id / "source"
+    path = next((candidate for candidate in source_dir.glob(f"{source_id}__*") if candidate.is_file()), None) if source_dir.exists() else None
+    if path is None:
+        raise HTTPException(status_code=404, detail="Requested source file not found.")
+    if path.suffix.lower() == ".pdf":
+        try:
+            with fitz.open(path) as pdf:
+                if page > pdf.page_count:
+                    raise HTTPException(status_code=404, detail="Requested PDF page not found.")
+                pixmap = pdf[page - 1].get_pixmap(matrix=fitz.Matrix(dpi / 72, dpi / 72), alpha=False)
+                payload = pixmap.tobytes("png")
+        except HTTPException:
+            raise
+        except Exception as error:
+            logger.exception("Could not render source preview %s page %s", path.name, page)
+            raise HTTPException(status_code=422, detail="Source PDF page could not be rendered.") from error
+    else:
+        if page != 1:
+            raise HTTPException(status_code=404, detail="Requested image page not found.")
+        try:
+            with Image.open(path) as image:
+                output = BytesIO()
+                ImageOps.exif_transpose(image).convert("RGB").save(output, format="PNG")
+                payload = output.getvalue()
+        except Exception as error:
+            logger.exception("Could not render source preview %s", path.name)
+            raise HTTPException(status_code=422, detail="Source image could not be rendered.") from error
+    return StreamingResponse(BytesIO(payload), media_type="image/png", headers={"Cache-Control": "private, max-age=3600"})
 
 
 FRONTEND_DIR = BASE_DIR / "frontend"

@@ -25,6 +25,8 @@ class GenericSourceInfo(BaseModel):
     confidence: Optional[float] = None
     bbox: Optional[List[float]] = None
     source_block_id: Optional[int] = None
+    source_id: Optional[str] = None
+    source_page_number: Optional[int] = None
 
 
 class GenericField(BaseModel):
@@ -45,6 +47,8 @@ class GenericTable(BaseModel):
     rows: List[List[Any]] = Field(default_factory=list)
     headers: List[str] = Field(default_factory=list)
     page: int
+    source_id: Optional[str] = None
+    source_page_number: Optional[int] = None
     confidence: Optional[float] = None
     bbox: Optional[List[float]] = None
     raw_html: Optional[str] = None

@@ -63,7 +63,7 @@
 
                 <section id="document-viewer-section" class="result-section hidden" aria-label="Original document">
                     <div class="section-heading"><div><div class="section-kicker">SOURCE DOCUMENT</div><h3>Document and extracted details</h3></div><div class="viewer-controls"><button id="viewer-prev" class="secondary-button" type="button">Previous page</button><span id="viewer-page-label" class="subtle-label"></span><button id="viewer-next" class="secondary-button" type="button">Next page</button><button id="viewer-zoom-out" class="secondary-button" type="button" aria-label="Zoom out">−</button><button id="viewer-zoom-in" class="secondary-button" type="button" aria-label="Zoom in">+</button></div></div>
-                    <div class="viewer-shell"><div id="viewer-frame" class="viewer-frame"><img id="document-preview" alt="Original uploaded document page"><iframe id="document-pdf-preview" title="Original PDF page" class="hidden"></iframe><div id="bbox-highlight" class="bbox-highlight hidden"></div><div id="viewer-empty" class="viewer-empty hidden"></div></div><div id="viewer-thumbnails" class="viewer-thumbnails"></div></div>
+                    <div class="viewer-shell"><div id="viewer-frame" class="viewer-frame"><img id="document-preview" alt="Original uploaded document page"><div id="bbox-highlight" class="bbox-highlight hidden"></div><div id="viewer-empty" class="viewer-empty hidden"></div></div><div id="viewer-thumbnails" class="viewer-thumbnails"></div></div>
                 </section>
 
                 <section id="semantic-sections" class="semantic-sections" aria-label="Extracted bill details"></section>
@@ -116,6 +116,7 @@
     </div>
     <div id="evidence-popover" class="evidence-popover hidden" role="dialog" aria-modal="true" aria-labelledby="evidence-title"><button type="button" id="close-evidence" class="quiet-button evidence-close">Close</button><div class="section-kicker">FIELD PROVENANCE</div><h2 id="evidence-title">Source evidence</h2><div id="evidence-content"></div></div>
     <div id="popover-backdrop" class="popover-backdrop hidden"></div>
+    <script src="/static/bill-utils.js"></script>
     <script src="/static/app.js"></script>
 </body>
 </html>

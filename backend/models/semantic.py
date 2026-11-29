@@ -10,6 +10,11 @@ class EvidenceItem(BaseModel):
     source_text: str
     confidence: Optional[float] = None
     bbox: Optional[List[float]] = None
+    source_id: Optional[str] = None
+    source_label: Optional[str] = None
+    canonical_field: Optional[str] = None
+    original_value: Optional[Any] = None
+    needs_review: bool = False
 
 
 class ProviderInfo(BaseModel):
